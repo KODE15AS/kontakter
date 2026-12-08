@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="nb">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>kontakter</title>
+    <!-- Adressene er relative, så siden virker både på sin egen adresse
+         og under /web/ i Ravnkodr. -->
+    <link rel="stylesheet" href="kode15.css" />
+    <style>
+      /* Sidens egen CSS bruker bare --k15-*-tokens (norm «web-profil»). */
+      body {
+        margin: 0;
+      }
+      main {
+        max-width: 760px;
+        margin: 0 auto;
+        padding: 40px 24px 56px;
+      }
+      h1 {
+        font-size: 32px;
+        margin: 6px 0 12px;
+      }
+      h3 {
+        margin: 6px 0 8px;
+      }
+      .k15-card {
+        margin-top: 20px;
+      }
+      .k15-card p {
+        margin: 0 0 16px;
+      }
+      .k15-card p:last-child {
+        margin-bottom: 0;
+      }
+      #svar {
+        margin-top: 16px;
+        color: var(--k15-tekst);
+      }
+      .puls {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 28px;
+        font-size: 13px;
+      }
+      .prikk {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: var(--k15-noytralgraa);
+      }
+      .prikk.oppe {
+        background: var(--k15-signal-gronn);
+      }
+      .prikk.nede {
+        background: var(--k15-signal-rod);
+      }
+    </style>
+  </head>
+  <body class="k15-page">
+    <header class="k15-header">
+      <img class="k15-logo" src="kode15-logo.png" alt="KODE15" />
+    </header>
+    <main>
+      <span class="k15-kicker">Prosjekt</span>
+      <h1>kontakter</h1>
+      <p>Kontakt database og struktur for registrering av admin av lokaler og tjenester i KODE15 as</p>
+
+      <section class="k15-card">
+        <span class="k15-nummer">01</span>
+        <h3>Siden lever</h3>
+        <p>Knappen spør tjenesten i containeren. Svaret kommer derfra, ikke fra nettleseren.</p>
+        <button class="k15-btn k15-btn-primary" id="spor" type="button">Spør tjenesten</button>
+        <p id="svar" aria-live="polite">Tjenesten er ikke spurt ennå.</p>
+      </section>
+
+      <section class="k15-card">
+        <span class="k15-nummer">02</span>
+        <h3>Herfra</h3>
+        <p>
+          Dette er startsiden fra malen. Skriv i samtalen hva Prosjektet skal bli. Når agentene har bygget
+          containeren på nytt, vises resultatet her.
+        </p>
+      </section>
+
+      <div class="puls">
+        <span class="prikk" id="prikk"></span>
+        <span id="puls">Venter på tjenesten …</span>
+      </div>
+    </main>
+
+    <script>
+      const tid = (s) => (s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} t ${Math.floor((s % 3600) / 60)} min`)
+      const prikk = document.getElementById('prikk')
+      const puls = document.getElementById('puls')
+      const svar = document.getElementById('svar')
+
+      // Pulsen: spør tjenesten hvert femte sekund om den er oppe.
+      async function sjekkPuls() {
+        try {
+          const p = await (await fetch('puls', { cache: 'no-store' })).json()
+          prikk.className = 'prikk oppe'
+          puls.textContent = `Tjenesten svarer. Den har vært oppe i ${tid(p.oppe_sekunder)}.`
+        } catch {
+          prikk.className = 'prikk nede'
+          puls.textContent = 'Tjenesten svarer ikke.'
+        }
+      }
+      sjekkPuls()
+      setInterval(sjekkPuls, 5000)
+
+      document.getElementById('spor').addEventListener('click', async () => {
+        try {
+          const p = await (await fetch('trykk', { method: 'POST' })).json()
+          const klokka = new Date().toLocaleTimeString('nb-NO')
+          svar.textContent = `Tjenesten svarte klokka ${klokka}. Den er spurt ${p.trykk} ${p.trykk === 1 ? 'gang' : 'ganger'} siden den startet.`
+          sjekkPuls()
+        } catch {
+          svar.textContent = 'Tjenesten svarte ikke.'
+        }
+      })
+    </script>
+  </body>
+</html>
