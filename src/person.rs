@@ -453,5 +453,9 @@ pub async fn endre(
     }
     let svar = kort(&mut tx, id).await?;
     tx.commit().await?;
+    // Nøkkel får beskjed ved endret rolle, mobil eller aktiv, ikke ved navn og e-post.
+    if felter.contains(&"roller") || felter.contains(&"mobil") || aktiv_endret {
+        t.meld_endret(id);
+    }
     Ok(Json(svar))
 }

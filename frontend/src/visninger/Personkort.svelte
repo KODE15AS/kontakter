@@ -3,6 +3,7 @@
   import { api, ApiFeil } from '../lib/api'
   import { felt_for } from '../lib/tid'
   import Adgang from '../komponenter/Adgang.svelte'
+  import Invitasjon from '../komponenter/Invitasjon.svelte'
   import { ROLLER, type Person } from '../lib/typer'
 
   let { id }: { id: number } = $props()
@@ -92,6 +93,7 @@
     </form>
 
     <Adgang {person} onendret={last} />
+    <Invitasjon {person} onendret={last} />
   {:else if feil}
     <p class="feil" role="alert">{feil}</p>
   {:else}

@@ -45,7 +45,7 @@ case "$1" in
     done
     [ "$klar" = 1 ] || { echo "healthz svarte ikke innen 90 sekunder."; exit 1; }
     cat <<'TEKST'
-Prøveutgaven går på http://127.0.0.1:8001
+Prøveutgaven går på http://127.0.0.1:8001 (liksom-Nøkkel på http://127.0.0.1:8190)
 Tokener for prøving:
   tjeneste: prove-tjeneste-token  (Authorization: Bearer …)
   nøkkel:   prove-nokkel-token

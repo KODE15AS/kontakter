@@ -33,6 +33,8 @@ export type Person = PersonRad & {
   invitasjoner?: { id: number; tid: string; status: string; melding: string | null }[]
 }
 
+export type Invitasjonssvar = { id: number; tid: string; status: string; melding: string | null }
+
 export type Gruppe = { slug: string; navn: string }
 
 export type Hendelse = {

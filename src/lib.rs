@@ -9,9 +9,12 @@ pub mod firma;
 pub mod hendelse;
 pub mod innlogging;
 pub mod konfig;
+pub mod liksom_nokkel;
+pub mod nokkel;
 pub mod normaliser;
 pub mod person;
 pub mod sms;
+pub mod tjeneste_api;
 pub mod web;
 
 use std::sync::Arc;
@@ -35,7 +38,10 @@ pub struct Tilstand {
     pub sms: Arc<Sms>,
     /// Sesjonscookien får `Secure` når denne er sann.
     pub cookie_secure: bool,
-    pub nokkel_koblet: bool,
+    /// `Some` når både `NOKKEL_URL` og `NOKKEL_TOKEN` er satt.
+    pub nokkel: Option<nokkel::Nokkel>,
+    /// sha256 av `TJENESTE_TOKEN`. `None` gir 503 på `api/tjeneste/…`.
+    pub tjeneste_token_hash: Option<String>,
     pub grenser: Arc<innlogging::Grenser>,
 }
 
@@ -45,7 +51,8 @@ impl Tilstand {
             db,
             sms,
             cookie_secure: true,
-            nokkel_koblet: false,
+            nokkel: None,
+            tjeneste_token_hash: None,
             grenser: Arc::new(innlogging::Grenser::default()),
         }
     }
@@ -63,6 +70,10 @@ pub fn app(tilstand: Tilstand) -> Router {
         .route("/api/personer", get(person::liste).post(person::ny))
         .route("/api/personer/{id}", get(person::hent).put(person::endre))
         .route("/api/personer/{id}/adgang", post(adgang::gi))
+        .route("/api/personer/{id}/invitasjon", post(nokkel::send_invitasjon))
+        .route("/api/tjeneste/personer", get(tjeneste_api::personer))
+        .route("/api/tjeneste/personer/{id}", get(tjeneste_api::person))
+        .route("/api/tjeneste/adgangsgrupper", get(tjeneste_api::adgangsgrupper))
         .route("/api/adgang/{id}/forleng", post(adgang::forleng))
         .route("/api/adgang/{id}/avslutt", post(adgang::avslutt))
         .route(
@@ -96,11 +107,14 @@ async fn healthz(State(tilstand): State<Tilstand>) -> (StatusCode, Json<Value>) 
 }
 
 /// Mellomvaren har alt sjekket sesjonen for `api/`. Ukjente stier der er 404
-/// (`api/tjeneste/…` er plassholder til steg 5). Resten er flaten.
-async fn fallback(uri: Uri) -> Response {
+/// Resten er flaten. Ukjente stier under `api/tjeneste/` krever også token.
+async fn fallback(State(t): State<Tilstand>, headere: axum::http::HeaderMap, uri: Uri) -> Response {
     let sti = uri.path();
     if sti.starts_with("/api/tjeneste/") {
-        Feil::ikke_innlogget().into_response()
+        match tjeneste_api::tillat(&t, &headere) {
+            Err(f) => f.into_response(),
+            Ok(()) => Feil::ikke_funnet().into_response(),
+        }
     } else if sti == "/api" || sti.starts_with("/api/") {
         Feil::ikke_funnet().into_response()
     } else {

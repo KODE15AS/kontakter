@@ -42,7 +42,21 @@ services:
       timeout: 3s
       retries: 30
 
-# Liksom-Nøkkel (kontakter-prove-nokkel) kommer i steg 5.
+  # Liksom-Nøkkel: bare for prøveutgaven. Samme image som tjenesten.
+  kontakter-prove-nokkel:
+    image: kontakter-prove:latest
+    pull_policy: never
+    container_name: kontakter-prove-nokkel
+    command: ["tjeneste", "liksom-nokkel"]
+    ports:
+      - "127.0.0.1:8190:8100"
+    networks:
+      - kontakter-prove-nett
+    depends_on:
+      kontakter-prove:
+        condition: service_started
+    environment:
+      - NOKKEL_TOKEN=prove-nokkel-token
 
 networks:
   kontakter-prove-nett:

@@ -186,6 +186,7 @@ pub async fn gi(
     .await?;
     ror_person(&mut tx, person_id).await?;
     tx.commit().await?;
+    t.meld_endret(person_id);
     Ok(Json(svar))
 }
 
@@ -240,6 +241,7 @@ pub async fn forleng(
     .await?;
     ror_person(&mut tx, person_id).await?;
     tx.commit().await?;
+    t.meld_endret(person_id);
     Ok(Json(svar))
 }
 
@@ -271,5 +273,6 @@ pub async fn avslutt(
     .await?;
     ror_person(&mut tx, person_id).await?;
     tx.commit().await?;
+    t.meld_endret(person_id);
     Ok(Json(svar))
 }

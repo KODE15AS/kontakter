@@ -27,8 +27,13 @@ async fn main() -> ExitCode {
             admin_cli::admin(&args[2], &args[3]).await
         }
         Some("liksom-nokkel") => {
-            eprintln!("Kommandoen er ikke laget ennå.");
-            ExitCode::from(2)
+            // Bare for prøveutgaven: porten og tokenet kan settes fra miljøet.
+            let port = std::env::var("LIKSOM_PORT")
+                .ok()
+                .and_then(|p| p.parse().ok())
+                .unwrap_or(8100);
+            let token = std::env::var("NOKKEL_TOKEN").unwrap_or_default();
+            tjeneste::liksom_nokkel::kjor(port, &token).await
         }
         Some(_) => {
             eprintln!("Ukjent kommando. Bruk: tjeneste [skjema]");
@@ -80,7 +85,13 @@ async fn tjener() -> ExitCode {
     };
     let mut tilstand = Tilstand::ny(pool, Arc::new(sms));
     tilstand.cookie_secure = konfig.cookie_secure;
-    tilstand.nokkel_koblet = konfig.nokkel_url.is_some() && konfig.nokkel_token.is_some();
+    if let (Some(url), Some(token)) = (&konfig.nokkel_url, &konfig.nokkel_token) {
+        tilstand.nokkel = Some(tjeneste::nokkel::Nokkel::ny(url, token));
+    }
+    tilstand.tjeneste_token_hash = konfig
+        .tjeneste_token
+        .as_deref()
+        .map(tjeneste::tjeneste_api::token_hash);
     let resultat = axum::serve(
         lytter,
         app(tilstand).into_make_service(),

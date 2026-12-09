@@ -252,7 +252,7 @@ pub async fn meg(
     Json(json!({
         "id": inn.person_id,
         "navn": inn.navn,
-        "nokkel_koblet": t.nokkel_koblet,
+        "nokkel_koblet": t.nokkel.is_some(),
     }))
 }
 
