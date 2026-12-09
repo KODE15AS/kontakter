@@ -32,17 +32,17 @@ Levert og prøvd i kode, sjekk og prøveutgave (09.12.2026):
 - [x] Steg 6, overtakelsen: README, HANDOVER, `.env.example` og pekerne i
       `2026-12-09-pekere-etappe-1.md` er skrevet.
 
-Står igjen til brukeren (uten hake):
+Står igjen til brukeren:
 
-- [ ] Eget GatewayAPI-token i `GATEWAYAPI_TOKEN`, `SMS_SENDER` og
-      `SMS_AKTIV=true` i `.env`.
+- [x] Eget GatewayAPI-token i `GATEWAYAPI_TOKEN`, `SMS_SENDER` og
+      `SMS_AKTIV=true` i `.env` (09.12.2026).
 - [ ] `TJENESTE_TOKEN` i `.env`.
-- [ ] Ny start etter endringene i `.env`: `docker compose up -d` (eller
-      `bygg` i Ravnkodr).
-- [ ] Første ekte admin: `docker exec kontakter tjeneste admin "<navn>" <mobil>`.
-- [ ] Innlogging med ekte SMS fra egen mobil, og de første kontaktene.
-- [ ] Sende pekerne i `2026-12-09-pekere-etappe-1.md` til `deploi-dns`,
-      `web-gateway`, `raven-platform` og Nøkkel.
+- [x] Ny start av containeren med SMS-innstillingene (09.12.2026).
+- [x] Første admin lagt inn av brukeren (09.12.2026).
+- [x] Innlogging med SMS prøvd av brukeren (09.12.2026).
+- [x] Pekerne til `deploi-dns` og `web-gateway` sendt av brukeren, og
+      `kontakter.kode15.app` er ute (09.12.2026).
+- [ ] Pekerne til `raven-platform` (`gatewayapi.md`) og Nøkkel er ikke sendt.
 - [ ] `NOKKEL_URL` og `NOKKEL_TOKEN` i `.env` når Nøkkel er klar.
 
 ## Grenser

@@ -10,9 +10,9 @@ tjenester. Andre tjenester leser registeret gjennom et API.
 |---|---|---|
 | GitHub-repo | 🔒 | https://github.com/KODE15AS/kontakter |
 | Web-UI | 🔒 | Vises i Ravnkodr under `/web/`, og på https://cadify104raven.tail14de1b.ts.net:8446/ |
-| Web-UI (offentlig) | 🌐 | https://kontakter.kode15.app (når pekerne i `handover/2026-12-09-pekere-etappe-1.md` er sendt) |
+| Web-UI (offentlig) | 🌐 | https://kontakter.kode15.app |
 | Healthcheck | 🔒 | http://127.0.0.1:8000/healthz |
-| Tjeneste-API | 🔒 | http://kontakter:8000/api/tjeneste/ (bare på `drengr-nett`, ikke utenfra) |
+| Tjeneste-API | 🔒 | http://kontakter:8000/api/tjeneste/ (bare på `drengr-nett`, eller `127.0.0.1:8000` på verten) |
 | GatewayAPI-panelet | 🔒 | https://gatewayapi.com |
 
 ## Hva dette er
@@ -83,6 +83,10 @@ Kommandoen lager firmaet KODE15 AS hvis det mangler, og personen med rollen
 
 Alle kall har `Authorization: Bearer {TJENESTE_TOKEN}`. Uten token i `.env`
 svarer API-et 503, mangler eller feil token gir 401.
+
+`api/tjeneste/*` nås bare innenfra: fra `drengr-nett` (`kontakter:8000`) eller
+fra verten (`127.0.0.1:8000`). Gatewayen gir 404 på `api/tjeneste/*` utenfra,
+også på `kontakter.kode15.app`.
 
 | Kall | Svar |
 |---|---|
