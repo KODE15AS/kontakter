@@ -36,7 +36,8 @@ Står igjen til brukeren:
 
 - [x] Eget GatewayAPI-token i `GATEWAYAPI_TOKEN`, `SMS_SENDER` og
       `SMS_AKTIV=true` i `.env` (09.12.2026).
-- [ ] `TJENESTE_TOKEN` i `.env`.
+- [x] `TJENESTE_TOKEN` i `.env` (09.12.2026). Prøvd innenfra, 401 uten og
+      200 med token, gatewayen gir 404 utenfra.
 - [x] Ny start av containeren med SMS-innstillingene (09.12.2026).
 - [x] Første admin lagt inn av brukeren (09.12.2026).
 - [x] Innlogging med SMS prøvd av brukeren (09.12.2026).
