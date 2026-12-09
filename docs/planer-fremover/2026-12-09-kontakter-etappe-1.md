@@ -264,9 +264,13 @@ Skriptet stopper med en melding hvis det blir bedt om noe annet enn disse.
 Nettleseren i Ravnkodr når bare den ekte containeren `kontakter`. Flaten med data
 prøves derfor med Playwright i `bash prove.sh nettleser`:
 
-- Skriptet lager prøve-admin hvis den mangler, og følger
-  `docker logs -f kontakter-prove` inn i `prove-bilder/kontakter-prove.log` i
-  bakgrunnen. Scenarioene leser koden derfra. Bakgrunnsjobben stoppes med `trap`.
+- Skriptet lager en egen admin for nettleseren hvis den mangler
+  (`tjeneste admin "Nettleser Admin" 40000002`), så grensen for kode på
+  40000001 ikke brukes opp. Det følger `docker logs -f kontakter-prove` inn i
+  `prove-bilder/kontakter-prove.log` i bakgrunnen, og stopper det med `trap`.
+- Playwright logger inn én gang i et globalt oppsett (scenario `e01`), leser
+  koden fra loggfila, og gjenbruker sesjonen (`storageState`) i de andre
+  scenarioene.
 - Containeren heter `kontakter-prove-nettleser`, kjøres med `--rm` på
   `kontakter-prove-nett`, fra et fast versjonert `mcr.microsoft.com/playwright`-image
   som passer `@playwright/test` i `e2e/package.json`, med `e2e/` og
@@ -390,7 +394,7 @@ Etter denne byggingen er tabellene laget i den ekte databasen `kontakter`.
 - `api/kode`: bare aktive personer med rollen `admin` i det aktive firmaet
   `KODE15 AS` får kode. Seks siffer fra `rand`, lagres som sha256 av
   `person_id:kode`, gjelder ti minutter. En ny kode gjør de forrige ugyldige.
-  Svaret er det samme uansett. Grenser: tre kall per nummer og ti per
+  Svaret er det samme uansett. Grenser: tre kall per nummer og tjue per
   avsenderadresse på 15 minutter, i minnet; over grensen 429
   «For mange forsøk. Vent litt og prøv igjen.»
 - `sms.rs`: med `SMS_AKTIV=true` og både `GATEWAYAPI_TOKEN` og `SMS_SENDER`:
@@ -645,7 +649,7 @@ backup.
 9. En admin kan ikke deaktivere seg selv eller ta fra seg rollen `admin`.
 10. En person kan ha null roller.
 11. Orgnr lagres uten mellomrom og må være ni siffer. E-post må ha `@`.
-12. Grensene for kode: tre per nummer og ti per avsenderadresse per 15
+12. Grensene for kode: tre per nummer og tjue per avsenderadresse per 15
     minutter, i minnet (nullstilles ved omstart). Avsenderadressen er
     TCP-adressen; bak web-gateway deler alle den samme, og grensen per nummer
     er da den som virker.
@@ -714,10 +718,11 @@ Ingen agent gjør dette:
 Kontrollør prøver hvert punkt. Alt med data prøves i prøveutgaven
 (`http://127.0.0.1:8001`). Mot den ekte containeren `kontakter` prøves bare
 punkt 32–37, og bare med lesende kall. Ekte SMS og den ekte Nøkkel er ikke med
-(se «Står igjen til brukeren»). I kommandoene er `$H` kort for
-`-H 'X-Kontakter: 1' -H 'Content-Type: application/json'`, og innlogging
-er gjort som i «Prøve-admin og koden», med cookien i `/tmp/kp.jar`. Grensen
-for kode står i minnet og nullstilles når prøveutgaven startes på nytt.
+(se «Står igjen til brukeren»). Endrende kall har alltid
+`-H 'X-Kontakter: 1' -H 'Content-Type: application/json'` når ikke annet står,
+og innlogging er gjort som i «Prøve-admin og koden», med cookien i
+`/tmp/kp.jar`. Grensen for kode står i minnet og nullstilles når prøveutgaven
+startes på nytt.
 
 **Sjekken**
 
@@ -760,7 +765,7 @@ for kode står i minnet og nullstilles når prøveutgaven startes på nytt.
    `curl -si`). Deretter gir `curl -s -b /tmp/kp.jar 127.0.0.1:8001/api/meg`
    navnet «Prøve Admin».
 9. Et ukjent nummer får samme svar og ingen kode:
-   `curl -s -X POST $H -d '{"mobil":"40000099"}' 127.0.0.1:8001/api/kode` gir
+   `curl -s -X POST -H 'X-Kontakter: 1' -H 'Content-Type: application/json' -d '{"mobil":"40000099"}' 127.0.0.1:8001/api/kode` gir
    samme status og tekst som for 40000001, og `bash prove.sh kode` viser
    ikke en ny linje.
 10. Fem feil koder sperrer koden: be om en ny kode, send fem feil koder til
@@ -866,11 +871,11 @@ for kode står i minnet og nullstilles når prøveutgaven startes på nytt.
 
 29. Loggen viser hvem som gjorde hva: `curl -s -b /tmp/kp.jar 127.0.0.1:8001/api/logg`
     gir hendelsene nyeste først, med «Prøve Admin» som utfører av det som ble
-    gjort over. Scenario `e10-logg`: bildet viser lista.
+    gjort over. Scenario `e10-logg`: bildet viser lista, med «Nettleser Admin».
 30. Loggen og databaseloggen har bare ID-er:
-    `docker logs kontakter-prove 2>&1 | grep -cE '40000001|41234567|Prøve Admin|Kari Prøve'`
+    `docker logs kontakter-prove 2>&1 | grep -cE '4000000[12]|41234567|Prøve Admin|Nettleser Admin|Kari Prøve'`
     gir 0, og
-    `docker exec kontakter-prove-db psql -U kontakter -d kontakter -tAc "select count(*) from hendelse where detaljer::text ~ '40000001|41234567|Prøve|Kari'"`
+    `docker exec kontakter-prove-db psql -U kontakter -d kontakter -tAc "select count(*) from hendelse where detaljer::text ~ '4000000|41234567|Prøve|Nettleser|Kari'"`
     gir 0.
 
 **Flaten**
