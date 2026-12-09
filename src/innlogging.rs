@@ -40,7 +40,7 @@ fn sha(s: &str) -> String {
     hex::encode(Sha256::digest(s.as_bytes()))
 }
 
-fn les<T: DeserializeOwned>(kropp: &Bytes) -> Result<T, Feil> {
+pub fn les<T: DeserializeOwned>(kropp: &Bytes) -> Result<T, Feil> {
     serde_json::from_slice(kropp)
         .map_err(|_| Feil::ny(StatusCode::BAD_REQUEST, "Forespørselen er ikke gyldig"))
 }

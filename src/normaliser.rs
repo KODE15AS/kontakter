@@ -1,8 +1,48 @@
-//! Normalisering av mobil og e-post.
+//! Normalisering av mobil, e-post, orgnr og slug.
 
 use axum::http::StatusCode;
+use serde_json::{Map, Value};
 
 use crate::feil::Feil;
+
+/// Orgnr uten mellomrom, ni siffer.
+pub fn orgnr(inn: &str) -> Result<String, Feil> {
+    let r: String = inn.chars().filter(|c| !c.is_whitespace()).collect();
+    if r.len() == 9 && r.chars().all(|c| c.is_ascii_digit()) {
+        Ok(r)
+    } else {
+        Err(Feil::bad("Organisasjonsnummeret må ha ni siffer"))
+    }
+}
+
+pub fn slug_gyldig(s: &str) -> bool {
+    !s.is_empty()
+        && s
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// Et valgfritt tekstfelt i JSON. `None` = feltet er ikke med. `Some(None)` =
+/// null eller tom tekst (fjernes). `Some(Some(s))` = trimmet tekst.
+pub fn valgfri_tekst(o: &Map<String, Value>, felt: &str) -> Result<Option<Option<String>>, Feil> {
+    match o.get(felt) {
+        None => Ok(None),
+        Some(Value::Null) => Ok(Some(None)),
+        Some(Value::String(s)) => {
+            let s = s.trim();
+            Ok(Some(if s.is_empty() { None } else { Some(s.to_string()) }))
+        }
+        Some(_) => Err(Feil::bad(format!("Feltet {felt} må være tekst"))),
+    }
+}
+
+/// Navn som må være satt.
+pub fn krev_navn(o: &Map<String, Value>) -> Result<String, Feil> {
+    match valgfri_tekst(o, "navn")? {
+        Some(Some(n)) => Ok(n),
+        _ => Err(Feil::bad("Navn må være satt")),
+    }
+}
 
 /// Mobil i internasjonal form: `+4741234567`.
 ///

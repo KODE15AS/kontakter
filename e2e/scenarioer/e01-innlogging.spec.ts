@@ -13,6 +13,9 @@ function koder(): string[] {
   }
 }
 
+// e01 starter uten sesjon og logger inn selv.
+test.use({ storageState: { cookies: [], origins: [] } })
+
 // Steg 1 og 2: innloggingen vises med logoen for kode15.app, og admin logger
 // inn med mobil og kode (leses fra loggen til prøveutgaven).
 test('e01-innlogging', async ({ page }) => {
@@ -50,7 +53,7 @@ test('e01-innlogging', async ({ page }) => {
   await page.getByLabel('Kode fra SMS').fill(kode)
   await page.getByRole('button', { name: 'Logg inn' }).click()
   await expect(page.getByRole('heading', { name: 'Personer' })).toBeVisible()
-  await expect(page.getByText('Nettleser Admin')).toBeVisible()
+  await expect(page.locator('.bruker')).toHaveText('Nettleser Admin')
   await page.screenshot({ path: '/prove-bilder/e01-innlogging.png', fullPage: true })
 
   // Logg ut tar oss tilbake til innloggingen.

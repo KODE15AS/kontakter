@@ -1,12 +1,15 @@
 //! Kontakter: register over firmaer og personer.
 
+pub mod adgangsgruppe;
 pub mod admin_cli;
 pub mod db;
 pub mod feil;
+pub mod firma;
 pub mod hendelse;
 pub mod innlogging;
 pub mod konfig;
 pub mod normaliser;
+pub mod person;
 pub mod sms;
 pub mod web;
 
@@ -17,7 +20,7 @@ use axum::extract::State;
 use axum::http::{StatusCode, Uri};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde_json::{json, Value};
 use sqlx::PgPool;
@@ -54,6 +57,16 @@ pub fn app(tilstand: Tilstand) -> Router {
         .route("/api/innlogging", post(innlogging::logg_inn))
         .route("/api/utlogging", post(innlogging::logg_ut))
         .route("/api/meg", get(innlogging::meg))
+        .route("/api/firmaer", get(firma::liste).post(firma::ny))
+        .route("/api/firmaer/{id}", get(firma::hent).put(firma::endre))
+        .route("/api/personer", get(person::liste).post(person::ny))
+        .route("/api/personer/{id}", get(person::hent).put(person::endre))
+        .route(
+            "/api/adgangsgrupper",
+            get(adgangsgruppe::liste).post(adgangsgruppe::ny),
+        )
+        .route("/api/adgangsgrupper/{slug}", put(adgangsgruppe::endre))
+        .route("/api/logg", get(hendelse::liste))
         .fallback(fallback)
         .layer(middleware::from_fn_with_state(
             tilstand.clone(),

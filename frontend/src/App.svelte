@@ -2,12 +2,27 @@
   import { onMount } from 'svelte'
   import { api } from './lib/api'
   import Innlogging from './visninger/Innlogging.svelte'
+  import Personer from './visninger/Personer.svelte'
+  import Personkort from './visninger/Personkort.svelte'
+  import NyPerson from './visninger/NyPerson.svelte'
+  import Firmaer from './visninger/Firmaer.svelte'
+  import Firma from './visninger/Firma.svelte'
+  import Adgangsgrupper from './visninger/Adgangsgrupper.svelte'
+  import Logg from './visninger/Logg.svelte'
 
   type Meg = { id: number; navn: string; nokkel_koblet: boolean }
 
   let meg = $state<Meg | null>(null)
   let lastet = $state(false)
   let rute = $state(window.location.hash || '#/')
+
+  const RUTER = ['#/personer', '#/ny-person', '#/firmaer', '#/adgangsgrupper', '#/logg']
+
+  function gyldig_rute(r: string): boolean {
+    return RUTER.includes(r) || /^#\/(personer|firmaer)\/\d+$/.test(r)
+  }
+
+  const id_i_rute = $derived(Number(rute.split('/')[2] ?? 0))
 
   async function hent_meg() {
     try {
@@ -16,7 +31,7 @@
       meg = null
     }
     lastet = true
-    if (meg && !rute.startsWith('#/personer')) {
+    if (meg && !gyldig_rute(rute)) {
       window.location.hash = '#/personer'
     }
   }
@@ -45,6 +60,12 @@
   </a>
   <h1 class="tittel">Kontakter</h1>
   {#if meg}
+    <nav class="meny">
+      <a href="#/personer">Personer</a>
+      <a href="#/firmaer">Firmaer</a>
+      <a href="#/adgangsgrupper">Adgangsgrupper</a>
+      <a href="#/logg">Logg</a>
+    </nav>
     <span class="bruker">{meg.navn}</span>
     <button class="k15-btn k15-btn-secondary" type="button" onclick={logg_ut}>Logg ut</button>
   {/if}
@@ -56,14 +77,30 @@
   {:else if !meg}
     <Innlogging ved_innlogget={hent_meg} />
   {:else}
-    <section class="k15-card">
-      <h2>Personer</h2>
-      <p>Registeret kommer i neste steg.</p>
-    </section>
+    {#if rute === '#/ny-person'}
+      <NyPerson />
+    {:else if rute === '#/firmaer'}
+      <Firmaer />
+    {:else if rute.startsWith('#/firmaer/')}
+      {#key id_i_rute}<Firma id={id_i_rute} />{/key}
+    {:else if rute === '#/adgangsgrupper'}
+      <Adgangsgrupper />
+    {:else if rute === '#/logg'}
+      <Logg />
+    {:else if rute.startsWith('#/personer/')}
+      {#key id_i_rute}<Personkort id={id_i_rute} />{/key}
+    {:else}
+      <Personer />
+    {/if}
   {/if}
 </main>
 
 <style>
+  .meny {
+    display: flex;
+    gap: 16px;
+    margin-left: 16px;
+  }
   .bruker {
     margin-left: auto;
     color: var(--k15-tekst);

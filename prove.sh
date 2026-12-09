@@ -67,6 +67,8 @@ TEKST
     # Egen admin for nettleseren, så grensen for kode på 40000001 ikke brukes opp.
     # Kommandoen kommer i steg 2; til da feiler den uten å stoppe prøven.
     docker exec kontakter-prove tjeneste admin "Nettleser Admin" 40000002 >/dev/null 2>&1 || true
+    # Og en til for det globale oppsettet (scenarioene gjenbruker sesjonen).
+    docker exec kontakter-prove tjeneste admin "Nettleser Admin" 40000003 >/dev/null 2>&1 || true
     docker logs -f kontakter-prove >prove-bilder/kontakter-prove.log 2>&1 &
     FOLGER=$!
     trap 'kill $FOLGER 2>/dev/null || true' EXIT

@@ -26,6 +26,20 @@ impl Feil {
     pub fn ikke_funnet() -> Feil {
         Feil::ny(StatusCode::NOT_FOUND, "Fant ikke siden")
     }
+
+    /// 400 med en melding som vises i klartekst.
+    pub fn bad(melding: impl Into<String>) -> Feil {
+        Feil::ny(StatusCode::BAD_REQUEST, melding)
+    }
+
+    pub fn ugyldig() -> Feil {
+        Feil::bad("Forespørselen er ikke gyldig")
+    }
+}
+
+/// Id fra en sti. Noe som ikke er et tall, er 404 (ingen slik ressurs).
+pub fn id_fra(s: &str) -> Result<i64, Feil> {
+    s.parse::<i64>().map_err(|_| Feil::ikke_funnet())
 }
 
 impl From<sqlx::Error> for Feil {
