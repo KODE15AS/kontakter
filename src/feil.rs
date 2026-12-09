@@ -28,6 +28,14 @@ impl Feil {
     }
 }
 
+impl From<sqlx::Error> for Feil {
+    fn from(_: sqlx::Error) -> Feil {
+        // Feilteksten logges ikke: den kan ha med tilkoblingsdetaljer.
+        tracing::error!("Databasefeil");
+        Feil::ny(StatusCode::INTERNAL_SERVER_ERROR, "Noe gikk galt")
+    }
+}
+
 impl IntoResponse for Feil {
     fn into_response(self) -> Response {
         (self.status, Json(json!({ "feil": self.melding }))).into_response()

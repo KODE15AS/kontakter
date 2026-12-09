@@ -3,30 +3,62 @@
 pub mod admin_cli;
 pub mod db;
 pub mod feil;
+pub mod hendelse;
+pub mod innlogging;
 pub mod konfig;
+pub mod normaliser;
+pub mod sms;
 pub mod web;
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::State;
 use axum::http::{StatusCode, Uri};
+use axum::middleware;
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 
 use crate::feil::Feil;
+use crate::sms::Sms;
 
 #[derive(Clone)]
 pub struct Tilstand {
     pub db: PgPool,
+    pub sms: Arc<Sms>,
+    /// Sesjonscookien får `Secure` når denne er sann.
+    pub cookie_secure: bool,
+    pub nokkel_koblet: bool,
+    pub grenser: Arc<innlogging::Grenser>,
+}
+
+impl Tilstand {
+    pub fn ny(db: PgPool, sms: Arc<Sms>) -> Tilstand {
+        Tilstand {
+            db,
+            sms,
+            cookie_secure: true,
+            nokkel_koblet: false,
+            grenser: Arc::new(innlogging::Grenser::default()),
+        }
+    }
 }
 
 pub fn app(tilstand: Tilstand) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
+        .route("/api/kode", post(innlogging::kode))
+        .route("/api/innlogging", post(innlogging::logg_inn))
+        .route("/api/utlogging", post(innlogging::logg_ut))
+        .route("/api/meg", get(innlogging::meg))
         .fallback(fallback)
+        .layer(middleware::from_fn_with_state(
+            tilstand.clone(),
+            innlogging::mellomvare,
+        ))
         .with_state(tilstand)
 }
 
@@ -46,11 +78,14 @@ async fn healthz(State(tilstand): State<Tilstand>) -> (StatusCode, Json<Value>) 
     }
 }
 
-/// Alt under `api/` krever innlogging (plassholder til steg 2). Resten er flaten.
+/// Mellomvaren har alt sjekket sesjonen for `api/`. Ukjente stier der er 404
+/// (`api/tjeneste/…` er plassholder til steg 5). Resten er flaten.
 async fn fallback(uri: Uri) -> Response {
     let sti = uri.path();
-    if sti == "/api" || sti.starts_with("/api/") {
+    if sti.starts_with("/api/tjeneste/") {
         Feil::ikke_innlogget().into_response()
+    } else if sti == "/api" || sti.starts_with("/api/") {
+        Feil::ikke_funnet().into_response()
     } else {
         web::tjen(uri).await
     }

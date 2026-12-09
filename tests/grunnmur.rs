@@ -39,7 +39,7 @@ async fn migreringene_lager_de_ni_tabellene_og_andre_gang_er_det_ingen_nye() {
     let pool = ny_database().await;
 
     let (nye, alle) = tjeneste::db::migrer(&pool).await.unwrap();
-    assert_eq!((nye, alle), (1, 1));
+    assert_eq!((nye, alle), (2, 2));
 
     let mut funnet: Vec<String> = sqlx::query_scalar(
         "select table_name::text from information_schema.tables \
@@ -52,7 +52,7 @@ async fn migreringene_lager_de_ni_tabellene_og_andre_gang_er_det_ingen_nye() {
     assert_eq!(funnet, TABELLER);
 
     let (nye, alle) = tjeneste::db::migrer(&pool).await.unwrap();
-    assert_eq!((nye, alle), (0, 1));
+    assert_eq!((nye, alle), (0, 2));
 }
 
 #[tokio::test]

@@ -70,7 +70,65 @@ pub async fn migrert_database() -> PgPool {
 }
 
 pub fn ruter(pool: PgPool) -> Router {
-    tjeneste::app(tjeneste::Tilstand { db: pool })
+    tjeneste::app(tjeneste::Tilstand::ny(pool, std::sync::Arc::new(tjeneste::sms::Sms::fanger())))
+}
+
+/// Ruteren med tilstand prøven kan se på og endre.
+pub fn ruter_med(tilstand: tjeneste::Tilstand) -> Router {
+    tjeneste::app(tilstand)
+}
+
+pub struct SvarMedHeadere {
+    pub svar: Svar,
+    pub headere: Vec<(String, String)>,
+}
+
+pub async fn post_json(
+    ruter: &Router,
+    sti: &str,
+    json: serde_json::Value,
+    ekstra: &[(&str, &str)],
+    med_header: bool,
+) -> SvarMedHeadere {
+    let mut b = Request::builder()
+        .method("POST")
+        .uri(sti)
+        .header("content-type", "application/json");
+    if med_header {
+        b = b.header("x-kontakter", "1");
+    }
+    for (k, v) in ekstra {
+        b = b.header(*k, *v);
+    }
+    let forespoersel = b.body(Body::from(json.to_string())).unwrap();
+    let svar = ruter.clone().oneshot(forespoersel).await.unwrap();
+    let status = svar.status().as_u16();
+    let headere = svar
+        .headers()
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_str().unwrap_or("").to_string()))
+        .collect();
+    let kropp = svar.into_body().collect().await.unwrap().to_bytes().to_vec();
+    SvarMedHeadere {
+        svar: Svar {
+            status,
+            innholdstype: String::new(),
+            kropp,
+        },
+        headere,
+    }
+}
+
+pub async fn hent_med_cookie(ruter: &Router, sti: &str, cookie: &str) -> Svar {
+    kall(
+        ruter,
+        Request::builder()
+            .uri(sti)
+            .header("cookie", cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await
 }
 
 pub struct Svar {

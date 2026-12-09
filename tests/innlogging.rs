@@ -1,0 +1,374 @@
+mod felles;
+
+use std::sync::Arc;
+
+use felles::*;
+use serde_json::json;
+use sqlx::PgPool;
+use tjeneste::admin_cli::lag_admin;
+use tjeneste::normaliser;
+use tjeneste::sms::Sms;
+use tjeneste::Tilstand;
+
+struct Oppsett {
+    pool: PgPool,
+    sms: Arc<Sms>,
+    ruter: axum::Router,
+}
+
+async fn oppsett_med(secure: bool) -> Oppsett {
+    let pool = migrert_database().await;
+    let sms = Arc::new(Sms::fanger());
+    let mut t = Tilstand::ny(pool.clone(), sms.clone());
+    t.cookie_secure = secure;
+    Oppsett {
+        pool,
+        sms,
+        ruter: ruter_med(t),
+    }
+}
+
+async fn oppsett() -> Oppsett {
+    oppsett_med(true).await
+}
+
+async fn be_om_kode(o: &Oppsett, mobil: &str) -> SvarMedHeadere {
+    post_json(&o.ruter, "/api/kode", json!({ "mobil": mobil }), &[], true).await
+}
+
+/// Siste kode som er sendt (fra liksom-SMS-en): de seks sifrene i teksten.
+fn siste_kode(o: &Oppsett) -> String {
+    let (_, tekst) = o.sms.fanget().last().cloned().expect("en SMS er sendt");
+    tekst
+        .split_whitespace()
+        .find(|d| d.trim_end_matches('.').len() == 6 && d.trim_end_matches('.').chars().all(|c| c.is_ascii_digit()))
+        .unwrap()
+        .trim_end_matches('.')
+        .to_string()
+}
+
+async fn logg_inn(o: &Oppsett, mobil: &str, kode: &str) -> SvarMedHeadere {
+    post_json(&o.ruter, "/api/innlogging", json!({ "mobil": mobil, "kode": kode }), &[], true).await
+}
+
+fn set_cookie(s: &SvarMedHeadere) -> String {
+    s.headere
+        .iter()
+        .find(|(k, _)| k == "set-cookie")
+        .map(|(_, v)| v.clone())
+        .expect("Set-Cookie")
+}
+
+/// Lager en admin og logger inn. Gir cookien (`navn=verdi`).
+async fn innlogget(o: &Oppsett, mobil: &str) -> String {
+    lag_admin(&o.pool, "Prøve Admin", mobil).await.unwrap().unwrap();
+    assert_eq!(be_om_kode(o, mobil).await.svar.status, 200);
+    let kode = siste_kode(o);
+    let svar = logg_inn(o, mobil, &kode).await;
+    assert_eq!(svar.svar.status, 200);
+    set_cookie(&svar).split(';').next().unwrap().to_string()
+}
+
+#[test]
+fn mobil_blir_til_47_formen() {
+    for inn in ["412 34 567", "41234567", "+47 412 34 567", "0047 41234567", "412-34-567"] {
+        assert_eq!(normaliser::mobil(inn).unwrap(), "+4741234567", "{inn}");
+    }
+    assert_eq!(normaliser::mobil("+46 70 123 45 67").unwrap(), "+46701234567");
+    for ugyldig in ["", "1234", "abc", "+47", "123456789", "+4741234567890123456"] {
+        let e = normaliser::mobil(ugyldig).unwrap_err();
+        assert_eq!(e.status.as_u16(), 400, "{ugyldig}");
+        assert_eq!(e.melding, "Mobilnummeret er ikke gyldig");
+    }
+}
+
+#[tokio::test]
+async fn admin_lager_firmaet_første_gang_og_ikke_andre_gang() {
+    let o = oppsett().await;
+    let (p1, f1) = lag_admin(&o.pool, "A", "40000001").await.unwrap().unwrap();
+    let (p2, f2) = lag_admin(&o.pool, "B", "40000002").await.unwrap().unwrap();
+    assert_eq!(f1, f2);
+    assert_ne!(p1, p2);
+    let antall: i64 = sqlx::query_scalar("select count(*) from firma where navn = 'KODE15 AS'")
+        .fetch_one(&o.pool)
+        .await
+        .unwrap();
+    assert_eq!(antall, 1);
+    // Samme nummer en gang til gir samme person.
+    let (p3, _) = lag_admin(&o.pool, "A", "40000001").await.unwrap().unwrap();
+    assert_eq!(p1, p3);
+    let roller: i64 = sqlx::query_scalar("select count(*) from person_rolle where rolle = 'admin'")
+        .fetch_one(&o.pool)
+        .await
+        .unwrap();
+    assert_eq!(roller, 2);
+}
+
+#[tokio::test]
+async fn admin_stopper_når_nummeret_er_i_et_annet_firma() {
+    let o = oppsett().await;
+    sqlx::query("insert into firma (navn) values ('Andre AS')").execute(&o.pool).await.unwrap();
+    sqlx::query("insert into person (navn, firma_id, mobil) select 'X', id, '+4740000005' from firma")
+        .execute(&o.pool)
+        .await
+        .unwrap();
+    let svar = lag_admin(&o.pool, "X", "40000005").await.unwrap();
+    assert!(svar.is_err());
+}
+
+#[tokio::test]
+async fn ukjent_nummer_får_likt_svar_og_ingen_kode() {
+    let o = oppsett().await;
+    lag_admin(&o.pool, "Prøve Admin", "40000001").await.unwrap().unwrap();
+
+    let kjent = be_om_kode(&o, "40000001").await;
+    let ukjent = be_om_kode(&o, "40000099").await;
+    assert_eq!(kjent.svar.status, 200);
+    assert_eq!(kjent.svar.status, ukjent.svar.status);
+    assert_eq!(kjent.svar.kropp, ukjent.svar.kropp);
+    // Bare den kjente fikk en SMS.
+    assert_eq!(o.sms.fanget().len(), 1);
+    assert_eq!(o.sms.fanget()[0].0, "+4740000001");
+    let tekst = &o.sms.fanget()[0].1;
+    assert!(!tekst.contains("http") && !tekst.contains("www"));
+}
+
+#[tokio::test]
+async fn admin_i_annet_firma_og_inaktiv_admin_får_ingen_kode() {
+    let o = oppsett().await;
+    lag_admin(&o.pool, "Inaktiv", "40000003").await.unwrap().unwrap();
+    sqlx::query("update person set aktiv = false where mobil = '+4740000003'")
+        .execute(&o.pool)
+        .await
+        .unwrap();
+    sqlx::query("insert into firma (navn) values ('Andre AS')").execute(&o.pool).await.unwrap();
+    sqlx::query("insert into person (navn, firma_id, mobil) select 'Firmaadmin', id, '+4740000004' from firma where navn = 'Andre AS'")
+        .execute(&o.pool)
+        .await
+        .unwrap();
+    sqlx::query("insert into person_rolle (person_id, rolle) select id, 'admin' from person where mobil = '+4740000004'")
+        .execute(&o.pool)
+        .await
+        .unwrap();
+
+    assert_eq!(be_om_kode(&o, "40000003").await.svar.status, 200);
+    assert_eq!(be_om_kode(&o, "40000004").await.svar.status, 200);
+    assert!(o.sms.fanget().is_empty());
+}
+
+#[tokio::test]
+async fn fjerde_kall_for_samme_nummer_gir_429() {
+    let o = oppsett().await;
+    for _ in 0..3 {
+        assert_eq!(be_om_kode(&o, "40000098").await.svar.status, 200);
+    }
+    let fjerde = be_om_kode(&o, "40000098").await;
+    assert_eq!(fjerde.svar.status, 429);
+    assert!(fjerde.svar.tekst().contains("For mange forsøk"));
+}
+
+#[tokio::test]
+async fn tjue_kall_per_adresse_i_timen_og_så_429() {
+    let o = oppsett().await;
+    for i in 0..20 {
+        let mobil = format!("4000{:04}", 1000 + i);
+        let s = post_json(&o.ruter, "/api/kode", json!({ "mobil": mobil }), &[("x-forwarded-for", "10.1.2.3")], true).await;
+        assert_eq!(s.svar.status, 200, "kall {i}");
+    }
+    let s = post_json(&o.ruter, "/api/kode", json!({ "mobil": "40002000" }), &[("x-forwarded-for", "10.1.2.3")], true).await;
+    assert_eq!(s.svar.status, 429);
+    // En annen adresse er ikke rammet.
+    let s = post_json(&o.ruter, "/api/kode", json!({ "mobil": "40002001" }), &[("x-forwarded-for", "10.9.9.9")], true).await;
+    assert_eq!(s.svar.status, 200);
+}
+
+#[tokio::test]
+async fn fem_feil_forsøk_gjør_også_riktig_kode_ugyldig() {
+    let o = oppsett().await;
+    lag_admin(&o.pool, "Prøve Admin", "40000001").await.unwrap().unwrap();
+    be_om_kode(&o, "40000001").await;
+    let riktig = siste_kode(&o);
+    let feil = if riktig == "000000" { "000001" } else { "000000" };
+    for _ in 0..5 {
+        let s = logg_inn(&o, "40000001", feil).await;
+        assert_eq!(s.svar.status, 401);
+        assert!(s.svar.tekst().contains("Koden er feil eller utløpt"));
+    }
+    assert_eq!(logg_inn(&o, "40000001", &riktig).await.svar.status, 401);
+}
+
+#[tokio::test]
+async fn utløpt_kode_avvises() {
+    let o = oppsett().await;
+    lag_admin(&o.pool, "Prøve Admin", "40000001").await.unwrap().unwrap();
+    be_om_kode(&o, "40000001").await;
+    let kode = siste_kode(&o);
+    sqlx::query("update engangskode set utloper = now() - interval '1 minute'")
+        .execute(&o.pool)
+        .await
+        .unwrap();
+    assert_eq!(logg_inn(&o, "40000001", &kode).await.svar.status, 401);
+}
+
+#[tokio::test]
+async fn riktig_kode_gir_cookie_med_flaggene_og_setter_mobil_bekreftet() {
+    let o = oppsett().await;
+    lag_admin(&o.pool, "Prøve Admin", "40000001").await.unwrap().unwrap();
+    be_om_kode(&o, "40000001").await;
+    let kode = siste_kode(&o);
+    let svar = logg_inn(&o, "40000001", &kode).await;
+    assert_eq!(svar.svar.status, 200);
+    let c = set_cookie(&svar);
+    assert!(c.starts_with("kontakter_sesjon="), "{c}");
+    assert!(c.contains("HttpOnly"));
+    assert!(c.contains("SameSite=Strict"));
+    assert!(c.contains("Secure"));
+
+    let bekreftet: bool = sqlx::query_scalar("select mobil_bekreftet from person where mobil = '+4740000001'")
+        .fetch_one(&o.pool)
+        .await
+        .unwrap();
+    assert!(bekreftet);
+    // Koden kan ikke brukes to ganger.
+    assert_eq!(logg_inn(&o, "40000001", &kode).await.svar.status, 401);
+
+    let cookie = c.split(';').next().unwrap();
+    let meg = hent_med_cookie(&o.ruter, "/api/meg", cookie).await;
+    assert_eq!(meg.status, 200);
+    let json: serde_json::Value = serde_json::from_slice(&meg.kropp).unwrap();
+    assert_eq!(json["navn"], "Prøve Admin");
+    assert_eq!(json["nokkel_koblet"], false);
+}
+
+#[tokio::test]
+async fn cookie_secure_false_gir_cookie_uten_secure() {
+    let o = oppsett_med(false).await;
+    lag_admin(&o.pool, "Prøve Admin", "40000001").await.unwrap().unwrap();
+    be_om_kode(&o, "40000001").await;
+    let kode = siste_kode(&o);
+    let c = set_cookie(&logg_inn(&o, "40000001", &kode).await);
+    assert!(c.contains("HttpOnly") && c.contains("SameSite=Strict"));
+    assert!(!c.contains("Secure"), "{c}");
+}
+
+#[tokio::test]
+async fn middleware_gir_401_uten_sesjon_og_403_uten_header() {
+    let o = oppsett().await;
+    let cookie = innlogget(&o, "40000001").await;
+
+    // Uten sesjon: 401, også for endrende kall med header.
+    assert_eq!(hent(&o.ruter, "/api/meg").await.status, 401);
+    let s = post_json(&o.ruter, "/api/utlogging", json!({}), &[], true).await;
+    assert_eq!(s.svar.status, 401);
+
+    // Uten X-Kontakter: 403, selv med sesjon.
+    let s = post_json(&o.ruter, "/api/utlogging", json!({}), &[("cookie", &cookie)], false).await;
+    assert_eq!(s.svar.status, 403);
+    // Innloggingen krever også headeren.
+    let s = post_json(&o.ruter, "/api/kode", json!({"mobil": "40000001"}), &[], false).await;
+    assert_eq!(s.svar.status, 403);
+}
+
+#[tokio::test]
+async fn utlogging_sletter_sesjonen() {
+    let o = oppsett().await;
+    let cookie = innlogget(&o, "40000001").await;
+    let s = post_json(&o.ruter, "/api/utlogging", json!({}), &[("cookie", &cookie)], true).await;
+    assert_eq!(s.svar.status, 200);
+    assert_eq!(hent_med_cookie(&o.ruter, "/api/meg", &cookie).await.status, 401);
+}
+
+#[tokio::test]
+async fn utløpt_sesjon_og_deaktivert_admin_gir_401() {
+    let o = oppsett().await;
+    let cookie = innlogget(&o, "40000001").await;
+    assert_eq!(hent_med_cookie(&o.ruter, "/api/meg", &cookie).await.status, 200);
+
+    // Utløpt etter 12 timer uten bruk.
+    sqlx::query("update sesjon set utloper = now() - interval '1 second'")
+        .execute(&o.pool)
+        .await
+        .unwrap();
+    assert_eq!(hent_med_cookie(&o.ruter, "/api/meg", &cookie).await.status, 401);
+
+    // Høyst 7 dager fra innloggingen, også med bruk.
+    let cookie = {
+        be_om_kode(&o, "40000001").await;
+        let kode = siste_kode(&o);
+        let c = set_cookie(&logg_inn(&o, "40000001", &kode).await);
+        c.split(';').next().unwrap().to_string()
+    };
+    assert_eq!(hent_med_cookie(&o.ruter, "/api/meg", &cookie).await.status, 200);
+    sqlx::query("update sesjon set opprettet = now() - interval '8 days'")
+        .execute(&o.pool)
+        .await
+        .unwrap();
+    assert_eq!(hent_med_cookie(&o.ruter, "/api/meg", &cookie).await.status, 401);
+
+    // En deaktivert admins sesjon.
+    be_om_kode(&o, "40000001").await;
+    let kode = siste_kode(&o);
+    let cookie = set_cookie(&logg_inn(&o, "40000001", &kode).await)
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    assert_eq!(hent_med_cookie(&o.ruter, "/api/meg", &cookie).await.status, 200);
+    sqlx::query("update person set aktiv = false").execute(&o.pool).await.unwrap();
+    assert_eq!(hent_med_cookie(&o.ruter, "/api/meg", &cookie).await.status, 401);
+}
+
+#[tokio::test]
+async fn bruk_forlenger_sesjonen_til_12_timer_fra_nå() {
+    let o = oppsett().await;
+    let cookie = innlogget(&o, "40000001").await;
+    sqlx::query("update sesjon set utloper = now() + interval '1 minute'")
+        .execute(&o.pool)
+        .await
+        .unwrap();
+    assert_eq!(hent_med_cookie(&o.ruter, "/api/meg", &cookie).await.status, 200);
+    let timer: f64 = sqlx::query_scalar("select extract(epoch from (utloper - now()))::float8 / 3600 from sesjon")
+        .fetch_one(&o.pool)
+        .await
+        .unwrap();
+    assert!(timer > 11.9 && timer <= 12.0, "{timer}");
+}
+
+#[tokio::test]
+async fn gatewayapi_klienten_sender_riktig_header_og_json_uten_lenke() {
+    use axum::routing::post;
+    use std::sync::Mutex;
+
+    let fanget: Arc<Mutex<Vec<(Option<String>, serde_json::Value)>>> = Arc::new(Mutex::new(Vec::new()));
+    let f2 = fanget.clone();
+    let liksom = axum::Router::new().route(
+        "/rest/mtsms",
+        post(move |h: axum::http::HeaderMap, axum::Json(j): axum::Json<serde_json::Value>| {
+            let f = f2.clone();
+            async move {
+                let auth = h.get("authorization").and_then(|v| v.to_str().ok()).map(String::from);
+                f.lock().unwrap().push((auth, j));
+                axum::Json(json!({"ids": [1]}))
+            }
+        }),
+    );
+    let lytter = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = lytter.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(lytter, liksom).await.unwrap() });
+
+    let sms = Sms::gateway(
+        format!("http://127.0.0.1:{port}/rest/mtsms"),
+        "prove-token".into(),
+        "KODE15".into(),
+    );
+    sms.send_kode(7, "+4740000001", "123456").await;
+
+    let v = fanget.lock().unwrap();
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].0.as_deref(), Some("Token prove-token"));
+    assert_eq!(v[0].1["sender"], "KODE15");
+    assert_eq!(v[0].1["recipients"][0]["msisdn"], 4740000001u64);
+    let melding = v[0].1["message"].as_str().unwrap();
+    assert_eq!(melding, "Koden din til Kontakter er 123456. Den gjelder i 10 minutter.");
+    assert!(!melding.contains("http") && !melding.contains("www"));
+}

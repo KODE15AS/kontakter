@@ -1,5 +1,7 @@
 use std::process::ExitCode;
+use std::sync::Arc;
 
+use tjeneste::sms::Sms;
 use tjeneste::konfig::Konfig;
 use tjeneste::{admin_cli, app, db, Tilstand};
 use tracing_subscriber::EnvFilter;
@@ -17,7 +19,14 @@ async fn main() -> ExitCode {
     match args.get(1).map(String::as_str) {
         None => tjener().await,
         Some("skjema") => admin_cli::skjema().await,
-        Some("admin") | Some("liksom-nokkel") => {
+        Some("admin") => {
+            if args.len() != 4 {
+                eprintln!("Bruk: tjeneste admin \"<navn>\" <mobil>");
+                return ExitCode::from(2);
+            }
+            admin_cli::admin(&args[2], &args[3]).await
+        }
+        Some("liksom-nokkel") => {
             eprintln!("Kommandoen er ikke laget ennå.");
             ExitCode::from(2)
         }
@@ -61,7 +70,21 @@ async fn tjener() -> ExitCode {
         }
     };
     tracing::info!("Lytter på port 8000.");
-    let resultat = axum::serve(lytter, app(Tilstand { db: pool }))
+    let sms = if !konfig.sms_aktiv {
+        Sms::Logg
+    } else if let (Some(token), Some(sender)) = (konfig.gatewayapi_token.clone(), konfig.sms_sender.clone()) {
+        Sms::gatewayapi(token, sender)
+    } else {
+        tracing::warn!("SMS_AKTIV=true, men GATEWAYAPI_TOKEN eller SMS_SENDER mangler. Ingen SMS sendes.");
+        Sms::Av
+    };
+    let mut tilstand = Tilstand::ny(pool, Arc::new(sms));
+    tilstand.cookie_secure = konfig.cookie_secure;
+    tilstand.nokkel_koblet = konfig.nokkel_url.is_some() && konfig.nokkel_token.is_some();
+    let resultat = axum::serve(
+        lytter,
+        app(tilstand).into_make_service(),
+    )
         .with_graceful_shutdown(stopp())
         .await;
     if resultat.is_err() {
