@@ -1,11 +1,12 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte'
   import { api, ApiFeil } from '../lib/api'
+  import { Sender } from '../lib/sender.svelte'
   import { er_utlopt, lokal_til_iso, tid_igjen } from '../lib/tid'
   import type { Gruppe, Person } from '../lib/typer'
   import Hurtigvalg from './Hurtigvalg.svelte'
 
-  let { person, onendret }: { person: Person; onendret: () => void } = $props()
+  let { person, onendret }: { person: Person; onendret: () => void | Promise<void> } = $props()
 
   let grupper = $state<Gruppe[]>([])
   let apen = $state(false)
@@ -15,6 +16,8 @@
   let forleng_id = $state<number | null>(null)
   let feil = $state('')
   let na = $state(new Date())
+  // Gi adgang, forleng og avslutt deler sperren: ett kall om gangen.
+  const sender = new Sender()
   let klokke: ReturnType<typeof setInterval> | undefined
 
   // «Uten sluttid» er forvalgt, bortsett fra for gjest og leverandør.
@@ -29,17 +32,19 @@
   })
 
   async function meld<T>(f: () => Promise<T>) {
-    feil = ''
-    try {
-      await f()
-      apen = false
-      egen = false
-      egen_tid = ''
-      forleng_id = null
-      onendret()
-    } catch (x) {
-      feil = x instanceof ApiFeil ? x.message : 'Noe gikk galt'
-    }
+    await sender.send(async () => {
+      feil = ''
+      try {
+        await f()
+        apen = false
+        egen = false
+        egen_tid = ''
+        forleng_id = null
+        await onendret()
+      } catch (x) {
+        feil = x instanceof ApiFeil ? x.message : 'Noe gikk galt'
+      }
+    })
   }
 
   function gi(valg: string, gyldig_til?: string) {
@@ -92,14 +97,19 @@
               >
                 Forleng
               </button>
-              <button type="button" class="k15-btn k15-btn-secondary" onclick={() => avslutt(a.id)}>
+              <button
+                type="button"
+                class="k15-btn k15-btn-secondary"
+                disabled={sender.opptatt}
+                onclick={() => avslutt(a.id)}
+              >
                 Avslutt nå
               </button>
             </span>
           {/if}
         </div>
         {#if forleng_id === a.id}
-          <Hurtigvalg roller={person.roller} onvelg={(v) => forleng(a.id, v)} />
+          <Hurtigvalg roller={person.roller} opptatt={sender.opptatt} onvelg={(v) => forleng(a.id, v)} />
         {/if}
       </li>
     {/each}
@@ -120,14 +130,16 @@
       {#if grupper.length === 0}
         <p>Det finnes ingen adgangsgrupper. <a href="#/adgangsgrupper">Lag en først.</a></p>
       {:else}
-        <Hurtigvalg roller={person.roller} {forvalgt} onvelg={(v) => gi(v)} />
+        <Hurtigvalg roller={person.roller} {forvalgt} opptatt={sender.opptatt} onvelg={(v) => gi(v)} />
         <button type="button" class="k15-btn k15-btn-secondary" onclick={() => (egen = !egen)}>
           Velg dato og klokkeslett
         </button>
         {#if egen}
           <label for="egen-tid">Dato og klokkeslett</label>
           <input id="egen-tid" type="datetime-local" bind:value={egen_tid} />
-          <button type="button" class="k15-btn k15-btn-primary" onclick={gi_egen}>Bruk tiden</button>
+          <button type="button" class="k15-btn k15-btn-primary" disabled={sender.opptatt} onclick={gi_egen}>
+            Bruk tiden
+          </button>
         {/if}
       {/if}
     </div>

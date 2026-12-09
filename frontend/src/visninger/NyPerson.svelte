@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { api, ApiFeil } from '../lib/api'
+  import { Sender } from '../lib/sender.svelte'
   import { felt_for } from '../lib/tid'
   import { ROLLER, type Firma, type Person } from '../lib/typer'
 
@@ -14,7 +15,7 @@
   let nytt_orgnr = $state('')
   let roller = $state<string[]>([])
   let feil = $state('')
-  let opptatt = $state(false)
+  const sender = new Sender()
 
   const felt = $derived(felt_for(feil))
 
@@ -28,20 +29,19 @@
 
   async function lagre(e: Event) {
     e.preventDefault()
-    feil = ''
-    opptatt = true
-    const kropp: Record<string, unknown> = { navn, mobil, epost, roller }
-    if (privat) kropp.privatperson = true
-    else if (firma_valg === 'nytt') kropp.nytt_firma = { navn: nytt_navn, orgnr: nytt_orgnr }
-    else if (firma_valg) kropp.firma_id = Number(firma_valg)
-    try {
-      const p = await api.post<Person>('api/personer', kropp)
-      window.location.hash = `#/personer/${p.id}`
-    } catch (x) {
-      feil = x instanceof ApiFeil ? x.message : 'Noe gikk galt'
-    } finally {
-      opptatt = false
-    }
+    await sender.send(async () => {
+      feil = ''
+      const kropp: Record<string, unknown> = { navn, mobil, epost, roller }
+      if (privat) kropp.privatperson = true
+      else if (firma_valg === 'nytt') kropp.nytt_firma = { navn: nytt_navn, orgnr: nytt_orgnr }
+      else if (firma_valg) kropp.firma_id = Number(firma_valg)
+      try {
+        const p = await api.post<Person>('api/personer', kropp)
+        window.location.hash = `#/personer/${p.id}`
+      } catch (x) {
+        feil = x instanceof ApiFeil ? x.message : 'Noe gikk galt'
+      }
+    })
   }
 </script>
 
@@ -88,7 +88,7 @@
     {#if felt === 'roller'}<p class="feil" role="alert">{feil}</p>{/if}
 
     <div class="knapper">
-      <button class="k15-btn k15-btn-primary" type="submit" disabled={opptatt}>Lagre</button>
+      <button class="k15-btn k15-btn-primary" type="submit" disabled={sender.opptatt}>Lagre</button>
       <a class="k15-btn k15-btn-secondary" href="#/personer">Avbryt</a>
     </div>
     {#if feil && felt === ''}<p class="feil" role="alert">{feil}</p>{/if}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { api } from './lib/api'
+  import { Sender } from './lib/sender.svelte'
   import Innlogging from './visninger/Innlogging.svelte'
   import Personer from './visninger/Personer.svelte'
   import Personkort from './visninger/Personkort.svelte'
@@ -10,7 +11,10 @@
   import Adgangsgrupper from './visninger/Adgangsgrupper.svelte'
   import Logg from './visninger/Logg.svelte'
 
-  type Meg = { id: number; navn: string; nokkel_koblet: boolean }
+  // `api/meg` svarer 200 også uten sesjon, med `innlogget: false`, så
+  // innloggingssiden gir ingen feil i nettleseren.
+  type Meg = { innlogget: true; id: number; navn: string; nokkel_koblet: boolean }
+  type MegSvar = Meg | { innlogget: false }
 
   let meg = $state<Meg | null>(null)
   let lastet = $state(false)
@@ -26,7 +30,8 @@
 
   async function hent_meg() {
     try {
-      meg = await api.hent<Meg>('api/meg')
+      const svar = await api.hent<MegSvar>('api/meg')
+      meg = svar.innlogget ? svar : null
     } catch {
       meg = null
     }
@@ -36,14 +41,18 @@
     }
   }
 
+  const utlogging = new Sender()
+
   async function logg_ut() {
-    try {
-      await api.post('api/utlogging')
-    } catch {
-      // Sesjonen er alt borte.
-    }
-    meg = null
-    window.location.hash = '#/'
+    await utlogging.send(async () => {
+      try {
+        await api.post('api/utlogging')
+      } catch {
+        // Sesjonen er alt borte.
+      }
+      meg = null
+      window.location.hash = '#/'
+    })
   }
 
   onMount(() => {
@@ -67,7 +76,9 @@
       <a href="#/logg">Logg</a>
     </nav>
     <span class="bruker">{meg.navn}</span>
-    <button class="k15-btn k15-btn-secondary" type="button" onclick={logg_ut}>Logg ut</button>
+    <button class="k15-btn k15-btn-secondary" type="button" disabled={utlogging.opptatt} onclick={logg_ut}>
+      Logg ut
+    </button>
   {/if}
 </header>
 

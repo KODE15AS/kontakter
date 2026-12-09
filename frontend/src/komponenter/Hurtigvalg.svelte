@@ -4,8 +4,9 @@
   let {
     roller,
     forvalgt = '',
+    opptatt = false,
     onvelg,
-  }: { roller: string[]; forvalgt?: string; onvelg: (valg: string) => void } = $props()
+  }: { roller: string[]; forvalgt?: string; opptatt?: boolean; onvelg: (valg: string) => void } = $props()
 
   const valg = $derived(valg_for(roller))
 </script>
@@ -15,6 +16,7 @@
     <button
       type="button"
       class={`k15-btn ${v.valg === forvalgt ? 'k15-btn-primary' : 'k15-btn-secondary'}`}
+      disabled={opptatt}
       onclick={() => onvelg(v.valg)}
     >
       {v.tekst}

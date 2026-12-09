@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { api, ApiFeil } from '../lib/api'
+  import { Sender } from '../lib/sender.svelte'
   import { felt_for } from '../lib/tid'
   import type { Firma } from '../lib/typer'
 
@@ -11,6 +12,7 @@
   let orgnr = $state('')
   let feil = $state('')
   let lagret = $state(false)
+  const sender = new Sender()
 
   const felt = $derived(felt_for(feil))
 
@@ -30,14 +32,16 @@
 
   async function lagre(e: Event, ekstra: Record<string, unknown> = {}) {
     e.preventDefault()
-    feil = ''
-    lagret = false
-    try {
-      fyll(await api.put<Firma>(`api/firmaer/${id}`, { navn, orgnr, ...ekstra }))
-      lagret = true
-    } catch (x) {
-      feil = x instanceof ApiFeil ? x.message : 'Noe gikk galt'
-    }
+    await sender.send(async () => {
+      feil = ''
+      lagret = false
+      try {
+        fyll(await api.put<Firma>(`api/firmaer/${id}`, { navn, orgnr, ...ekstra }))
+        lagret = true
+      } catch (x) {
+        feil = x instanceof ApiFeil ? x.message : 'Noe gikk galt'
+      }
+    })
   }
 
   onMount(last)
@@ -57,10 +61,11 @@
       <input id="orgnr" bind:value={orgnr} />
       {#if felt === 'orgnr'}<p class="feil" role="alert">{feil}</p>{/if}
       <div class="knapper">
-        <button class="k15-btn k15-btn-primary" type="submit">Lagre</button>
+        <button class="k15-btn k15-btn-primary" type="submit" disabled={sender.opptatt}>Lagre</button>
         <button
           class="k15-btn k15-btn-secondary"
           type="button"
+          disabled={sender.opptatt}
           onclick={(e) => lagre(e, { aktiv: !firma!.aktiv })}
         >
           {firma.aktiv ? 'Deaktiver' : 'Aktiver'}

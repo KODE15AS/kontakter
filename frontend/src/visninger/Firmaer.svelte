@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { api, ApiFeil } from '../lib/api'
+  import { Sender } from '../lib/sender.svelte'
   import { felt_for } from '../lib/tid'
   import type { Firma } from '../lib/typer'
 
@@ -8,6 +9,7 @@
   let navn = $state('')
   let orgnr = $state('')
   let feil = $state('')
+  const sender = new Sender()
 
   const felt = $derived(felt_for(feil))
 
@@ -21,15 +23,17 @@
 
   async function lagre(e: Event) {
     e.preventDefault()
-    feil = ''
-    try {
-      await api.post('api/firmaer', { navn, orgnr })
-      navn = ''
-      orgnr = ''
-      await last()
-    } catch (x) {
-      feil = x instanceof ApiFeil ? x.message : 'Noe gikk galt'
-    }
+    await sender.send(async () => {
+      feil = ''
+      try {
+        await api.post('api/firmaer', { navn, orgnr })
+        navn = ''
+        orgnr = ''
+        await last()
+      } catch (x) {
+        feil = x instanceof ApiFeil ? x.message : 'Noe gikk galt'
+      }
+    })
   }
 
   onMount(last)
@@ -45,7 +49,7 @@
     <input id="orgnr" bind:value={orgnr} />
     {#if felt === 'orgnr'}<p class="feil" role="alert">{feil}</p>{/if}
     <div class="knapper">
-      <button class="k15-btn k15-btn-primary" type="submit">Nytt firma</button>
+      <button class="k15-btn k15-btn-primary" type="submit" disabled={sender.opptatt}>Nytt firma</button>
     </div>
     {#if feil && felt === ''}<p class="feil" role="alert">{feil}</p>{/if}
   </form>

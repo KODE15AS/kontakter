@@ -23,6 +23,8 @@ rydd() {
   docker rm -fv "$DB" >/dev/null 2>&1 || true
   docker network rm "$NETT" >/dev/null 2>&1 || true
   docker volume rm -f "$VOLUM" >/dev/null 2>&1 || true
+  # Imaget fra byggingen. Byggecachen blir stående, så neste sjekk går fort.
+  docker image rm -f kontakter-sjekk:latest >/dev/null 2>&1 || true
   rm -f "$LOGG"
 }
 trap rydd EXIT
@@ -161,7 +163,8 @@ grep -E '^test result|Running' "$LOGG" || true
 rydd
 igjen=$( { docker ps -a --filter name=kontakter-sjekk --format '{{.Names}}'
            docker network ls --filter name=kontakter-sjekk --format '{{.Name}}'
-           docker volume ls --filter name=kontakter-sjekk --format '{{.Name}}'; } )
+           docker volume ls --filter name=kontakter-sjekk --format '{{.Name}}'
+           docker image ls kontakter-sjekk --format '{{.Repository}}:{{.Tag}}'; } )
 if [ -n "$igjen" ]; then
   echo "$igjen" >"$LOGG"
   vis_slutten

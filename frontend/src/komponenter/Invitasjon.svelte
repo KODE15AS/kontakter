@@ -1,35 +1,35 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { api, ApiFeil } from '../lib/api'
+  import { Sender } from '../lib/sender.svelte'
   import { vis_tid } from '../lib/tid'
   import type { Invitasjonssvar, Person } from '../lib/typer'
 
-  let { person, onendret }: { person: Person; onendret: () => void } = $props()
+  let { person, onendret }: { person: Person; onendret: () => void | Promise<void> } = $props()
 
   let koblet = $state<boolean | null>(null)
   let svar = $state<Invitasjonssvar | null>(null)
   let feil = $state('')
-  let sender = $state(false)
+  const sender = new Sender()
 
   const invitasjoner = $derived(person.invitasjoner ?? [])
 
   async function send() {
-    feil = ''
-    svar = null
-    sender = true
-    try {
-      svar = await api.post<Invitasjonssvar>(`api/personer/${person.id}/invitasjon`)
-      onendret()
-    } catch (x) {
-      feil = x instanceof ApiFeil ? x.message : 'Noe gikk galt'
-    } finally {
-      sender = false
-    }
+    await sender.send(async () => {
+      feil = ''
+      svar = null
+      try {
+        svar = await api.post<Invitasjonssvar>(`api/personer/${person.id}/invitasjon`)
+        await onendret()
+      } catch (x) {
+        feil = x instanceof ApiFeil ? x.message : 'Noe gikk galt'
+      }
+    })
   }
 
   onMount(async () => {
     try {
-      koblet = (await api.hent<{ nokkel_koblet: boolean }>('api/meg')).nokkel_koblet
+      koblet = (await api.hent<{ nokkel_koblet?: boolean }>('api/meg')).nokkel_koblet === true
     } catch {
       koblet = false
     }
@@ -40,7 +40,7 @@
 <button
   type="button"
   class="k15-btn k15-btn-primary"
-  disabled={koblet !== true || sender}
+  disabled={koblet !== true || sender.opptatt}
   onclick={send}
 >
   Send nøkkelinvitasjon

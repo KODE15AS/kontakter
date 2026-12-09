@@ -59,6 +59,19 @@ fn set_cookie(s: &SvarMedHeadere) -> String {
         .expect("Set-Cookie")
 }
 
+/// `api/meg` med cookien: alltid 200, og gir `innlogget`.
+async fn er_innlogget(o: &Oppsett, cookie: &str) -> bool {
+    let svar = hent_med_cookie(&o.ruter, "/api/meg", cookie).await;
+    assert_eq!(svar.status, 200, "api/meg skal alltid svare 200");
+    let json: serde_json::Value = serde_json::from_slice(&svar.kropp).unwrap();
+    json["innlogget"].as_bool().expect("innlogget er sant eller usant")
+}
+
+/// En beskyttet rute med cookien: 200 med gyldig sesjon, 401 ellers.
+async fn personer_status(o: &Oppsett, cookie: &str) -> u16 {
+    hent_med_cookie(&o.ruter, "/api/personer", cookie).await.status
+}
+
 /// Lager en admin og logger inn. Gir cookien (`navn=verdi`).
 async fn innlogget(o: &Oppsett, mobil: &str) -> String {
     lag_admin(&o.pool, "Prøve Admin", mobil).await.unwrap().unwrap();
@@ -236,8 +249,62 @@ async fn riktig_kode_gir_cookie_med_flaggene_og_setter_mobil_bekreftet() {
     let meg = hent_med_cookie(&o.ruter, "/api/meg", cookie).await;
     assert_eq!(meg.status, 200);
     let json: serde_json::Value = serde_json::from_slice(&meg.kropp).unwrap();
+    assert_eq!(json["innlogget"], true);
     assert_eq!(json["navn"], "Prøve Admin");
     assert_eq!(json["nokkel_koblet"], false);
+}
+
+/// Innloggingssiden spør `api/meg` før noen er logget inn. Det skal ikke gi
+/// en feil i nettleseren: 200 med `innlogget: false`, uten navn. Alle andre
+/// beskyttede ruter gir fortsatt 401.
+#[tokio::test]
+async fn meg_uten_sesjon_gir_200_med_innlogget_false_og_resten_gir_401() {
+    let o = oppsett().await;
+    lag_admin(&o.pool, "Prøve Admin", "40000001").await.unwrap().unwrap();
+
+    for cookie in ["", "kontakter_sesjon=", "kontakter_sesjon=finnes-ikke"] {
+        let svar = if cookie.is_empty() {
+            hent(&o.ruter, "/api/meg").await
+        } else {
+            hent_med_cookie(&o.ruter, "/api/meg", cookie).await
+        };
+        assert_eq!(svar.status, 200, "api/meg med «{cookie}»");
+        assert!(svar.innholdstype.starts_with("application/json"), "{}", svar.innholdstype);
+        let json: serde_json::Value = serde_json::from_slice(&svar.kropp).unwrap();
+        assert_eq!(json, json!({ "innlogget": false }), "api/meg med «{cookie}»");
+    }
+
+    for sti in [
+        "/api/personer",
+        "/api/personer/1",
+        "/api/firmaer",
+        "/api/firmaer/1",
+        "/api/adgangsgrupper",
+        "/api/logg",
+    ] {
+        assert_eq!(hent(&o.ruter, sti).await.status, 401, "GET {sti}");
+        assert_eq!(
+            hent_med_cookie(&o.ruter, sti, "kontakter_sesjon=finnes-ikke").await.status,
+            401,
+            "GET {sti} med ugyldig sesjon"
+        );
+    }
+    for sti in [
+        "/api/firmaer",
+        "/api/personer",
+        "/api/adgangsgrupper",
+        "/api/utlogging",
+        "/api/personer/1/adgang",
+        "/api/personer/1/invitasjon",
+        "/api/adgang/1/forleng",
+        "/api/adgang/1/avslutt",
+    ] {
+        let s = post_json(&o.ruter, sti, json!({}), &[], true).await;
+        assert_eq!(s.svar.status, 401, "POST {sti}");
+    }
+    // POST på api/meg finnes ikke, og krever fortsatt headeren.
+    let s = post_json(&o.ruter, "/api/meg", json!({}), &[], false).await;
+    assert_eq!(s.svar.status, 403);
 }
 
 #[tokio::test]
@@ -257,7 +324,7 @@ async fn middleware_gir_401_uten_sesjon_og_403_uten_header() {
     let cookie = innlogget(&o, "40000001").await;
 
     // Uten sesjon: 401, også for endrende kall med header.
-    assert_eq!(hent(&o.ruter, "/api/meg").await.status, 401);
+    assert_eq!(hent(&o.ruter, "/api/personer").await.status, 401);
     let s = post_json(&o.ruter, "/api/utlogging", json!({}), &[], true).await;
     assert_eq!(s.svar.status, 401);
 
@@ -275,21 +342,23 @@ async fn utlogging_sletter_sesjonen() {
     let cookie = innlogget(&o, "40000001").await;
     let s = post_json(&o.ruter, "/api/utlogging", json!({}), &[("cookie", &cookie)], true).await;
     assert_eq!(s.svar.status, 200);
-    assert_eq!(hent_med_cookie(&o.ruter, "/api/meg", &cookie).await.status, 401);
+    assert!(!er_innlogget(&o, &cookie).await);
+    assert_eq!(personer_status(&o, &cookie).await, 401);
 }
 
 #[tokio::test]
 async fn utløpt_sesjon_og_deaktivert_admin_gir_401() {
     let o = oppsett().await;
     let cookie = innlogget(&o, "40000001").await;
-    assert_eq!(hent_med_cookie(&o.ruter, "/api/meg", &cookie).await.status, 200);
+    assert!(er_innlogget(&o, &cookie).await);
 
     // Utløpt etter 12 timer uten bruk.
     sqlx::query("update sesjon set utloper = now() - interval '1 second'")
         .execute(&o.pool)
         .await
         .unwrap();
-    assert_eq!(hent_med_cookie(&o.ruter, "/api/meg", &cookie).await.status, 401);
+    assert!(!er_innlogget(&o, &cookie).await);
+    assert_eq!(personer_status(&o, &cookie).await, 401);
 
     // Høyst 7 dager fra innloggingen, også med bruk.
     let cookie = {
@@ -298,12 +367,13 @@ async fn utløpt_sesjon_og_deaktivert_admin_gir_401() {
         let c = set_cookie(&logg_inn(&o, "40000001", &kode).await);
         c.split(';').next().unwrap().to_string()
     };
-    assert_eq!(hent_med_cookie(&o.ruter, "/api/meg", &cookie).await.status, 200);
+    assert!(er_innlogget(&o, &cookie).await);
     sqlx::query("update sesjon set opprettet = now() - interval '8 days'")
         .execute(&o.pool)
         .await
         .unwrap();
-    assert_eq!(hent_med_cookie(&o.ruter, "/api/meg", &cookie).await.status, 401);
+    assert!(!er_innlogget(&o, &cookie).await);
+    assert_eq!(personer_status(&o, &cookie).await, 401);
 
     // En deaktivert admins sesjon.
     be_om_kode(&o, "40000001").await;
@@ -313,9 +383,11 @@ async fn utløpt_sesjon_og_deaktivert_admin_gir_401() {
         .next()
         .unwrap()
         .to_string();
-    assert_eq!(hent_med_cookie(&o.ruter, "/api/meg", &cookie).await.status, 200);
+    assert!(er_innlogget(&o, &cookie).await);
+    assert_eq!(personer_status(&o, &cookie).await, 200);
     sqlx::query("update person set aktiv = false").execute(&o.pool).await.unwrap();
-    assert_eq!(hent_med_cookie(&o.ruter, "/api/meg", &cookie).await.status, 401);
+    assert!(!er_innlogget(&o, &cookie).await);
+    assert_eq!(personer_status(&o, &cookie).await, 401);
 }
 
 #[tokio::test]
@@ -326,7 +398,7 @@ async fn bruk_forlenger_sesjonen_til_12_timer_fra_nå() {
         .execute(&o.pool)
         .await
         .unwrap();
-    assert_eq!(hent_med_cookie(&o.ruter, "/api/meg", &cookie).await.status, 200);
+    assert!(er_innlogget(&o, &cookie).await);
     let timer: f64 = sqlx::query_scalar("select extract(epoch from (utloper - now()))::float8 / 3600 from sesjon")
         .fetch_one(&o.pool)
         .await

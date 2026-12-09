@@ -245,15 +245,22 @@ pub async fn logg_ut(
     Ok(svar)
 }
 
+/// Hvem som er logget inn. Flaten spør før innloggingen, så svaret er 200
+/// også uten gyldig sesjon: `{"innlogget": false}`. Det gir ingen feil i
+/// nettleseren. Alle andre beskyttede ruter gir fortsatt 401.
 pub async fn meg(
     State(t): State<Tilstand>,
-    Extension(inn): Extension<Innlogget>,
+    inn: Option<Extension<Innlogget>>,
 ) -> Json<Value> {
-    Json(json!({
-        "id": inn.person_id,
-        "navn": inn.navn,
-        "nokkel_koblet": t.nokkel.is_some(),
-    }))
+    match inn {
+        Some(Extension(inn)) => Json(json!({
+            "innlogget": true,
+            "id": inn.person_id,
+            "navn": inn.navn,
+            "nokkel_koblet": t.nokkel.is_some(),
+        })),
+        None => Json(json!({ "innlogget": false })),
+    }
 }
 
 // --- Mellomvaren ---------------------------------------------------------------
@@ -299,6 +306,8 @@ async fn hent_sesjon(db: &PgPool, token: &str) -> Result<Option<Innlogget>, sqlx
 
 /// Under `api/`: 403 på endrende kall uten `X-Kontakter: 1`, og 401 uten
 /// sesjon (unntatt `api/kode`, `api/innlogging` og `api/tjeneste/…`).
+/// `GET api/meg` slår opp sesjonen når den finnes, men slipper kallet
+/// gjennom uten: handleren svarer da `{"innlogget": false}`.
 pub async fn mellomvare(State(t): State<Tilstand>, mut req: Request, neste: Next) -> Response {
     let sti = req.uri().path().to_string();
     if sti == "/api" || sti.starts_with("/api/") {
@@ -313,16 +322,21 @@ pub async fn mellomvare(State(t): State<Tilstand>, mut req: Request, neste: Next
                 .into_response();
         }
         let apen = sti == "/api/kode" || sti == "/api/innlogging" || sti.starts_with("/api/tjeneste/");
+        let valgfri = sti == "/api/meg" && *req.method() == Method::GET;
         if !apen {
-            let Some(token) = sesjonstoken(req.headers()) else {
-                return Feil::ikke_innlogget().into_response();
+            let inn = match sesjonstoken(req.headers()) {
+                None => None,
+                Some(token) => match hent_sesjon(&t.db, &token).await {
+                    Ok(inn) => inn,
+                    Err(e) => return Feil::from(e).into_response(),
+                },
             };
-            match hent_sesjon(&t.db, &token).await {
-                Ok(Some(inn)) => {
+            match inn {
+                Some(inn) => {
                     req.extensions_mut().insert(inn);
                 }
-                Ok(None) => return Feil::ikke_innlogget().into_response(),
-                Err(e) => return Feil::from(e).into_response(),
+                None if valgfri => {}
+                None => return Feil::ikke_innlogget().into_response(),
             }
         }
     }
