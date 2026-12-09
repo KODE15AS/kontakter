@@ -1,5 +1,6 @@
 //! Kontakter: register over firmaer og personer.
 
+pub mod adgang;
 pub mod adgangsgruppe;
 pub mod admin_cli;
 pub mod db;
@@ -61,6 +62,9 @@ pub fn app(tilstand: Tilstand) -> Router {
         .route("/api/firmaer/{id}", get(firma::hent).put(firma::endre))
         .route("/api/personer", get(person::liste).post(person::ny))
         .route("/api/personer/{id}", get(person::hent).put(person::endre))
+        .route("/api/personer/{id}/adgang", post(adgang::gi))
+        .route("/api/adgang/{id}/forleng", post(adgang::forleng))
+        .route("/api/adgang/{id}/avslutt", post(adgang::avslutt))
         .route(
             "/api/adgangsgrupper",
             get(adgangsgruppe::liste).post(adgangsgruppe::ny),

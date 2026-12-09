@@ -1,5 +1,48 @@
 import { describe, expect, it } from 'vitest'
-import { felt_for, vis_tid } from './tid'
+import { dato_kl, er_utlopt, felt_for, kl, tid_igjen, valg_for, vis_tid } from './tid'
+
+const NA = new Date('2026-12-09T10:00:00Z')
+
+describe('tid_igjen', () => {
+  it('viser minutter under en time', () => {
+    expect(tid_igjen('2026-12-09T10:42:00Z', NA)).toBe('utløper om 42 minutter')
+    expect(tid_igjen('2026-12-09T10:59:00Z', NA)).toBe('utløper om 59 minutter')
+  })
+  it('bruker entall for ett minutt', () => {
+    expect(tid_igjen('2026-12-09T10:01:00Z', NA)).toBe('utløper om 1 minutt')
+    expect(tid_igjen('2026-12-09T10:00:20Z', NA)).toBe('utløper om 1 minutt')
+  })
+  it('viser dato og klokkeslett i norsk tid fra en time', () => {
+    // 15:00 UTC i desember er 16.00 i Oslo.
+    expect(tid_igjen('2026-12-14T15:00:00Z', NA)).toBe('utløper 14.12. kl. 16.00')
+    expect(tid_igjen('2026-12-09T11:00:00Z', NA)).toBe('utløper 09.12. kl. 12.00')
+  })
+  it('bruker sommertid om sommeren', () => {
+    expect(dato_kl('2027-07-01T21:59:00Z')).toBe('01.07. kl. 23.59')
+  })
+  it('viser uten sluttid for null og utløpt når tiden er ute', () => {
+    expect(tid_igjen(null, NA)).toBe('uten sluttid')
+    expect(tid_igjen('2026-12-09T09:59:00Z', NA)).toBe('utløpt')
+    expect(tid_igjen('2026-12-09T10:00:00Z', NA)).toBe('utløpt')
+  })
+  it('er_utlopt', () => {
+    expect(er_utlopt(null, NA)).toBe(false)
+    expect(er_utlopt('2026-12-09T09:00:00Z', NA)).toBe(true)
+    expect(er_utlopt('2026-12-09T11:00:00Z', NA)).toBe(false)
+  })
+  it('kl viser klokkeslettet i norsk tid', () => {
+    expect(kl('2026-12-09T22:59:00Z')).toBe('23.59')
+  })
+})
+
+describe('valg_for', () => {
+  it('tar bort «uten sluttid» for gjest og leverandør', () => {
+    expect(valg_for(['gjest']).some((v) => v.valg === 'uten')).toBe(false)
+    expect(valg_for(['leverandør', 'ansatt']).some((v) => v.valg === 'uten')).toBe(false)
+    expect(valg_for(['ansatt']).some((v) => v.valg === 'uten')).toBe(true)
+    expect(valg_for([]).some((v) => v.valg === 'uten')).toBe(true)
+  })
+})
 
 describe('felt_for', () => {
   it('knytter meldinger til feltet', () => {

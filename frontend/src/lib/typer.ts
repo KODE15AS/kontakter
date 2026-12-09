@@ -22,7 +22,14 @@ export type Person = PersonRad & {
   mobil_bekreftet: boolean
   epost_bekreftet: boolean
   endret: string
-  adgang?: { id: number; gruppe: string; gruppe_navn: string; gyldig_til: string | null }[]
+  adgang_utloper_i_dag?: string | null
+  adgang?: {
+    id: number
+    gruppe: string
+    gruppe_navn: string
+    gyldig_til: string | null
+    lopende: boolean
+  }[]
   invitasjoner?: { id: number; tid: string; status: string; melding: string | null }[]
 }
 

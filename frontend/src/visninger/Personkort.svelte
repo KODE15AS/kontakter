@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { api, ApiFeil } from '../lib/api'
-  import { felt_for, vis_tid } from '../lib/tid'
+  import { felt_for } from '../lib/tid'
+  import Adgang from '../komponenter/Adgang.svelte'
   import { ROLLER, type Person } from '../lib/typer'
 
   let { id }: { id: number } = $props()
@@ -90,16 +91,7 @@
       {#if lagret}<p class="ok" role="status">Lagret</p>{/if}
     </form>
 
-    <h3>Adgang</h3>
-    {#if person.adgang && person.adgang.length > 0}
-      <ul>
-        {#each person.adgang as a (a.id)}
-          <li>{a.gruppe_navn}: {a.gyldig_til ? vis_tid(a.gyldig_til) : 'uten sluttid'}</li>
-        {/each}
-      </ul>
-    {:else}
-      <p>Ingen adgang.</p>
-    {/if}
+    <Adgang {person} onendret={last} />
   {:else if feil}
     <p class="feil" role="alert">{feil}</p>
   {:else}

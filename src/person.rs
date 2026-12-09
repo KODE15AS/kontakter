@@ -101,6 +101,8 @@ const PERSON_JSON: &str = "json_build_object('id', p.id, 'navn', p.navn, 'mobil'
     'firma_id', p.firma_id, \
     'firma', json_build_object('id', f.id, 'navn', f.navn, 'orgnr', f.orgnr, 'aktiv', f.aktiv), \
     'roller', coalesce((select json_agg(x.rolle order by x.rolle) from person_rolle x where x.person_id = p.id), '[]'::json), \
+    'adgang_utloper_i_dag', (select min(a.gyldig_til) from person_adgang a where a.person_id = p.id \
+        and a.gyldig_til > now() and a.gyldig_til < ((date_trunc('day', now() at time zone 'Europe/Oslo') + interval '1 day') at time zone 'Europe/Oslo')), \
     'opprettet', p.opprettet, 'endret', p.endret)";
 
 fn escape_like(s: &str) -> String {
@@ -112,6 +114,7 @@ pub async fn liste(
     Query(sp): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, Feil> {
     let inaktive = sp.get("inaktive").map(|v| v == "1").unwrap_or(false);
+    let utloper_i_dag = sp.get("utloper_i_dag").map(|v| v == "1").unwrap_or(false);
     let firma: Option<i64> = match sp.get("firma").filter(|v| !v.is_empty()) {
         Some(v) => Some(v.parse().map_err(|_| Feil::bad("Firma må være et tall"))?),
         None => None,
@@ -132,6 +135,9 @@ pub async fn liste(
              and ($2::bigint is null or p.firma_id = $2) \
              and ($3::text is null or exists (select 1 from person_rolle x where x.person_id = p.id and x.rolle = $3)) \
              and ($4::text is null or p.navn ilike $4 or p.epost ilike $4 or f.navn ilike $4 or p.mobil ilike $5) \
+             and (not $6 or exists (select 1 from person_adgang a where a.person_id = p.id \
+                  and a.gyldig_til > now() \
+                  and a.gyldig_til < ((date_trunc('day', now() at time zone 'Europe/Oslo') + interval '1 day') at time zone 'Europe/Oslo'))) \
          ) r"
     ))
     .bind(inaktive)
@@ -139,6 +145,7 @@ pub async fn liste(
     .bind(rolle)
     .bind(q)
     .bind(q_mobil)
+    .bind(utloper_i_dag)
     .fetch_one(&t.db)
     .await?;
     Ok(Json(json_fra(tekst)))

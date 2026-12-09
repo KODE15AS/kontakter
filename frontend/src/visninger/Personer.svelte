@@ -1,12 +1,14 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { api, ApiFeil } from '../lib/api'
+  import { kl } from '../lib/tid'
   import { ROLLER, type Person } from '../lib/typer'
 
   let personer = $state<Person[]>([])
   let q = $state('')
   let rolle = $state('')
   let inaktive = $state(false)
+  let utloper = $state(false)
   let feil = $state('')
 
   async function last() {
@@ -15,6 +17,7 @@
     if (q.trim()) sp.set('q', q.trim())
     if (rolle) sp.set('rolle', rolle)
     if (inaktive) sp.set('inaktive', '1')
+    if (utloper) sp.set('utloper_i_dag', '1')
     try {
       personer = await api.hent<Person[]>('api/personer?' + sp.toString())
     } catch (x) {
@@ -40,6 +43,7 @@
       {#each ROLLER as r}<option value={r}>{r}</option>{/each}
     </select>
     <label class="valg"><input type="checkbox" bind:checked={inaktive} onchange={last} /> Vis inaktive</label>
+    <label class="valg"><input type="checkbox" bind:checked={utloper} onchange={last} /> Utløper i dag</label>
     <button class="k15-btn k15-btn-secondary" type="submit">Søk</button>
   </form>
 
@@ -52,7 +56,8 @@
     <tbody>
       {#each personer as p (p.id)}
         <tr class:inaktiv={!p.aktiv}>
-          <td><a href={`#/personer/${p.id}`}>{p.navn}</a>{#if !p.aktiv} (inaktiv){/if}</td>
+          <td><a href={`#/personer/${p.id}`}>{p.navn}</a>{#if !p.aktiv} (inaktiv){/if}
+            {#if p.adgang_utloper_i_dag}<br /><small class="utloper-i-dag">Adgang utløper i dag kl. {kl(p.adgang_utloper_i_dag)}</small>{/if}</td>
           <td><a href={`#/firmaer/${p.firma.id}`}>{p.firma.navn}</a></td>
           <td>{p.mobil ?? ''}</td>
           <td>{p.epost ?? ''}</td>
