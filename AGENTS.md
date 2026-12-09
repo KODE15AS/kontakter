@@ -11,11 +11,17 @@ Kontakt database og struktur for registrering av admin av lokaler og tjenester i
 
 - **Bygg og start:** `docker compose up -d --build`
 - **Sjekk:** `bash sjekk.sh`. Den skal være grønn før noe committes.
+- **Prøveutgave:** `bash prove.sh opp|opp uten-nokkel|kode|nettleser|ned`
+  (eget Compose-prosjekt `kontakter-prove`, port 8001).
+- **Database:** Kontakter bruker databasen `kontakter` i Drengen `postgres`.
+  Rør ikke `postgres`, `postgres-nett` eller `postgres-data`, og skriv aldri
+  ut `DATABASE_URL`.
 
 ## Websiden
 
-Tjenesten svarer på port 8000 (`EXPOSE` i `Dockerfile`). Websiden ligger i
-`web/` og bygges inn i programmet. I Ravnkodr vises den til høyre for
+Tjenesten svarer på port 8000 (`EXPOSE` i `Dockerfile`). Websiden bygges fra
+`frontend/` (Svelte 5, Vite) og bygges inn i programmet. `web/` har bare
+profilen (`kode15.css`, logoen). I Ravnkodr vises den til høyre for
 samtalen, under `/web/`.
 
 - **Relative adresser.** Skriv `puls` og `kode15.css`, ikke `/puls`. En

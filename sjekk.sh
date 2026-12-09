@@ -74,6 +74,40 @@ statisk() {
   if [ -n "$(git ls-files .env)" ]; then
     echo ".env er i Git."; feil=1
   fi
+  # Overtakelsen: dokumentene. Filene kan byttes ut med SJEKK_README,
+  # SJEKK_ENV_EKSEMPEL, SJEKK_PEKERE og SJEKK_KODE15_CSS for å prøve at
+  # prøvene feiler.
+  local readme="${SJEKK_README:-README.md}"
+  local env_eks="${SJEKK_ENV_EKSEMPEL:-.env.example}"
+  local pekere="${SJEKK_PEKERE:-handover/2026-12-09-pekere-etappe-1.md}"
+  local css="${SJEKK_KODE15_CSS:-web/kode15.css}"
+  # README: «## Lenker» er den første ##-overskriften.
+  if [ "$(grep -m1 '^## ' "$readme" 2>/dev/null)" != "## Lenker" ]; then
+    echo "README.md: «## Lenker» må være den første ##-overskriften (rett etter introen)."; feil=1
+  fi
+  # README: avsnitt om backup som nevner Drengen postgres.
+  if ! awk '/^## /{inn = ($0 ~ /^## Backup/)} inn && /postgres/{ok=1} END{exit ok?0:1}' "$readme" 2>/dev/null; then
+    echo "README.md: mangler «## Backup» som nevner Drengen postgres."; feil=1
+  fi
+  # .env.example: alle ni variablene.
+  local antall
+  antall=$(grep -cE '^(DATABASE_URL|BASE_URL|COOKIE_SECURE|GATEWAYAPI_TOKEN|SMS_SENDER|SMS_AKTIV|TJENESTE_TOKEN|NOKKEL_URL|NOKKEL_TOKEN)=' "$env_eks" 2>/dev/null)
+  if [ "${antall:-0}" != "9" ]; then
+    echo ".env.example: har ${antall:-0} av de 9 variablene (DATABASE_URL, BASE_URL, COOKIE_SECURE, GATEWAYAPI_TOKEN, SMS_SENDER, SMS_AKTIV, TJENESTE_TOKEN, NOKKEL_URL, NOKKEL_TOKEN)."; feil=1
+  fi
+  # Fila med pekere.
+  if [ ! -f "$pekere" ]; then
+    echo "$pekere finnes ikke."; feil=1
+  else
+    for ord in deploi-dns web-gateway raven-platform nokkel; do
+      grep -q -- "$ord" "$pekere" || { echo "$pekere nevner ikke «$ord»."; feil=1; }
+    done
+  fi
+  # Web-profilen er uendret (sha256 av web/kode15.css slik den ble levert).
+  local kode15_sha="406b83648ad4914d7dc7c1aa01a7253c6aaf517889e7b11a85675ecd3342229b"
+  if [ "$(sha256sum "$css" 2>/dev/null | cut -d' ' -f1)" != "$kode15_sha" ]; then
+    echo "web/kode15.css er endret (KODE15s profil endres ikke her)."; feil=1
+  fi
   return $feil
 }
 echo "== Statiske prøver"
