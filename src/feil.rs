@@ -1,0 +1,35 @@
+//! Feiltypen. Alle feil blir JSON `{"feil": "…"}` med riktig status.
+
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde_json::json;
+
+#[derive(Debug)]
+pub struct Feil {
+    pub status: StatusCode,
+    pub melding: String,
+}
+
+impl Feil {
+    pub fn ny(status: StatusCode, melding: impl Into<String>) -> Feil {
+        Feil {
+            status,
+            melding: melding.into(),
+        }
+    }
+
+    pub fn ikke_innlogget() -> Feil {
+        Feil::ny(StatusCode::UNAUTHORIZED, "Du må logge inn")
+    }
+
+    pub fn ikke_funnet() -> Feil {
+        Feil::ny(StatusCode::NOT_FOUND, "Fant ikke siden")
+    }
+}
+
+impl IntoResponse for Feil {
+    fn into_response(self) -> Response {
+        (self.status, Json(json!({ "feil": self.melding }))).into_response()
+    }
+}

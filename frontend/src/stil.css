@@ -1,0 +1,39 @@
+/* Flatens egen CSS bruker bare --k15-*-tokens (norm «web-profil»). */
+
+body {
+  margin: 0;
+}
+
+.topplinje {
+  gap: 16px;
+}
+
+.topplinje .logo {
+  height: 58px;
+  width: auto;
+}
+
+.topplinje .logolenke {
+  display: flex;
+  align-items: center;
+}
+
+.topplinje .tittel {
+  margin: 0;
+  font-family: var(--k15-font-heading);
+  font-size: 22px;
+  font-weight: 400;
+  color: var(--k15-blaagraa-mork);
+}
+
+.innhold {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 32px 24px 56px;
+}
+
+@media (max-width: 600px) {
+  .topplinje .logo {
+    height: 42px;
+  }
+}

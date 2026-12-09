@@ -1,150 +1,80 @@
-//! Tjenesten til Prosjektet. Svarer på port 8000.
-//!
-//! Websiden ligger i `web/` og bygges inn i programmet. Den bruker
-//! relative adresser, så den virker både på sin egen adresse og under
-//! `/web/` i Ravnkodr.
+use std::process::ExitCode;
 
-use std::{
-    io::{BufRead, BufReader, Write},
-    net::{TcpListener, TcpStream},
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Arc,
-    },
-    time::Instant,
-};
+use tjeneste::konfig::Konfig;
+use tjeneste::{admin_cli, app, db, Tilstand};
+use tracing_subscriber::EnvFilter;
 
-const HTML: &str = "text/html; charset=utf-8";
-const CSS: &str = "text/css; charset=utf-8";
-const TEKST: &str = "text/plain; charset=utf-8";
-const JSON: &str = "application/json";
+#[tokio::main]
+async fn main() -> ExitCode {
+    // Spørringer logges ikke: filteret holder sqlx på advarsler.
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,sqlx=warn"));
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_ansi(false)
+        .init();
 
-/// Det tjenesten husker mens den kjører.
-struct Tilstand {
-    startet: Instant,
-    /// Hvor mange ganger knappen på startsiden er trykket.
-    trykk: AtomicU64,
-}
-
-impl Tilstand {
-    fn ny() -> Self {
-        Tilstand { startet: Instant::now(), trykk: AtomicU64::new(0) }
-    }
-}
-
-struct Svar {
-    status: &'static str,
-    innholdstype: &'static str,
-    innhold: Vec<u8>,
-}
-
-fn svar_med(status: &'static str, innholdstype: &'static str, innhold: impl Into<Vec<u8>>) -> Svar {
-    Svar { status, innholdstype, innhold: innhold.into() }
-}
-
-/// Pulsen: hvor lenge tjenesten har vært oppe, og antall trykk.
-fn puls(t: &Tilstand) -> Svar {
-    let innhold = format!("{{\"oppe_sekunder\":{},\"trykk\":{}}}\n", t.startet.elapsed().as_secs(), t.trykk.load(Ordering::Relaxed));
-    svar_med("200 OK", JSON, innhold)
-}
-
-/// Svaret på en forespørsel.
-fn svar(t: &Tilstand, metode: &str, sti: &str) -> Svar {
-    let sti = sti.split('?').next().unwrap_or("/");
-    match (metode, sti) {
-        ("GET", "/healthz") => svar_med("200 OK", TEKST, "ok\n"),
-        ("GET", "/") => svar_med("200 OK", HTML, include_str!("../web/index.html")),
-        ("GET", "/kode15.css") => svar_med("200 OK", CSS, include_str!("../web/kode15.css")),
-        ("GET", "/kode15-logo.png") => svar_med("200 OK", "image/png", include_bytes!("../web/kode15-logo.png").as_slice()),
-        ("GET", "/puls") => puls(t),
-        ("POST", "/trykk") => {
-            t.trykk.fetch_add(1, Ordering::Relaxed);
-            puls(t)
+    let args: Vec<String> = std::env::args().collect();
+    match args.get(1).map(String::as_str) {
+        None => tjener().await,
+        Some("skjema") => admin_cli::skjema().await,
+        Some("admin") | Some("liksom-nokkel") => {
+            eprintln!("Kommandoen er ikke laget ennå.");
+            ExitCode::from(2)
         }
-        (_, "/healthz" | "/" | "/kode15.css" | "/kode15-logo.png" | "/puls" | "/trykk") => svar_med("405 Method Not Allowed", TEKST, "Metoden støttes ikke her.\n"),
-        _ => svar_med("404 Not Found", TEKST, "Finnes ikke.\n"),
-    }
-}
-
-fn betjen(mut forbindelse: TcpStream, t: &Tilstand) -> std::io::Result<()> {
-    let mut leser = BufReader::new(&forbindelse);
-    let mut forste = String::new();
-    leser.read_line(&mut forste)?;
-    // Resten av hodet leses ut før svaret sendes. Tjenesten bruker
-    // ingenting av det.
-    let mut linje = String::new();
-    while leser.read_line(&mut linje)? > 2 {
-        linje.clear();
-    }
-    let mut ord = forste.split_whitespace();
-    let (metode, sti) = (ord.next().unwrap_or("GET"), ord.next().unwrap_or("/"));
-    let s = svar(t, metode, sti);
-    write!(forbindelse, "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", s.status, s.innholdstype, s.innhold.len())?;
-    forbindelse.write_all(&s.innhold)
-}
-
-fn main() -> std::io::Result<()> {
-    let tilstand = Arc::new(Tilstand::ny());
-    let lytter = TcpListener::bind("0.0.0.0:8000")?;
-    println!("Lytter på port 8000");
-    for forbindelse in lytter.incoming().flatten() {
-        let tilstand = tilstand.clone();
-        std::thread::spawn(move || {
-            let _ = betjen(forbindelse, &tilstand);
-        });
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-mod prover {
-    use super::{svar, Tilstand};
-
-    fn tekst(t: &Tilstand, metode: &str, sti: &str) -> (&'static str, String) {
-        let s = svar(t, metode, sti);
-        (s.status, String::from_utf8_lossy(&s.innhold).to_string())
-    }
-
-    #[test]
-    fn healthz_svarer_ok() {
-        assert_eq!(tekst(&Tilstand::ny(), "GET", "/healthz"), ("200 OK", "ok\n".to_string()));
-    }
-
-    #[test]
-    fn ukjent_sti_er_404() {
-        assert_eq!(tekst(&Tilstand::ny(), "GET", "/finnes-ikke").0, "404 Not Found");
-    }
-
-    #[test]
-    fn startsiden_bruker_relative_adresser() {
-        let (status, side) = tekst(&Tilstand::ny(), "GET", "/");
-        assert_eq!(status, "200 OK");
-        // Under /web/ i Ravnkodr ville en adresse fra roten treffe Ravnkodr.
-        for feil in ["href=\"/", "src=\"/", "fetch('/"] {
-            assert!(!side.contains(feil), "startsiden har en adresse fra roten: {feil}");
+        Some(_) => {
+            eprintln!("Ukjent kommando. Bruk: tjeneste [skjema]");
+            ExitCode::from(2)
         }
     }
+}
 
-    #[test]
-    fn profilen_og_logoen_folger_med() {
-        let t = Tilstand::ny();
-        assert_eq!(svar(&t, "GET", "/kode15.css").innholdstype, "text/css; charset=utf-8");
-        assert_eq!(svar(&t, "GET", "/kode15-logo.png").innholdstype, "image/png");
+async fn tjener() -> ExitCode {
+    let konfig = match Konfig::fra_miljo() {
+        Ok(k) => k,
+        Err(e) => {
+            tracing::error!("{e}");
+            return ExitCode::from(1);
+        }
+    };
+    tracing::info!(
+        "Starter Kontakter. BASE_URL: {}",
+        konfig.base_url.as_deref().unwrap_or("ikke satt")
+    );
+
+    let pool = match db::koble(&konfig.database_url).await {
+        Ok(p) => p,
+        Err(_) => {
+            tracing::error!("Kunne ikke koble til databasen.");
+            return ExitCode::from(1);
+        }
+    };
+    if db::migrer_og_logg(&pool).await.is_err() {
+        tracing::error!("Migreringene feilet.");
+        return ExitCode::from(1);
     }
 
-    #[test]
-    fn trykk_teller_opp() {
-        let t = Tilstand::ny();
-        assert!(tekst(&t, "GET", "/puls").1.contains("\"trykk\":0"));
-        assert!(tekst(&t, "POST", "/trykk").1.contains("\"trykk\":1"));
-        assert!(tekst(&t, "POST", "/trykk").1.contains("\"trykk\":2"));
-        assert!(tekst(&t, "GET", "/puls?x=1").1.contains("\"trykk\":2"));
+    let lytter = match tokio::net::TcpListener::bind("0.0.0.0:8000").await {
+        Ok(l) => l,
+        Err(e) => {
+            tracing::error!("Kunne ikke lytte på port 8000: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    tracing::info!("Lytter på port 8000.");
+    let resultat = axum::serve(lytter, app(Tilstand { db: pool }))
+        .with_graceful_shutdown(stopp())
+        .await;
+    if resultat.is_err() {
+        return ExitCode::from(1);
     }
+    ExitCode::SUCCESS
+}
 
-    #[test]
-    fn trykk_krever_post() {
-        let t = Tilstand::ny();
-        assert_eq!(tekst(&t, "GET", "/trykk").0, "405 Method Not Allowed");
-        assert!(tekst(&t, "GET", "/puls").1.contains("\"trykk\":0"));
+async fn stopp() {
+    use tokio::signal::unix::{signal, SignalKind};
+    let mut term = signal(SignalKind::terminate()).expect("SIGTERM");
+    tokio::select! {
+        _ = term.recv() => {},
+        _ = tokio::signal::ctrl_c() => {},
     }
 }

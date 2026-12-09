@@ -7,3 +7,16 @@ services:
     # Uten init tar ikke tjenesten imot stoppsignalet, og Docker må
     # vente ti sekunder og drepe den hver gang Prosjektet lukkes.
     init: true
+    env_file: .env
+    ports:
+      - "127.0.0.1:8000:8000"
+    networks:
+      - drengr-nett
+      - postgres-nett
+
+# postgres-nett har ingen vei ut, så GatewayAPI nås over drengr-nett.
+networks:
+  drengr-nett:
+    external: true
+  postgres-nett:
+    external: true

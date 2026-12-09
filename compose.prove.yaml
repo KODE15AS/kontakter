@@ -1,0 +1,53 @@
+# Prøveutgaven for Kontakter. Eget prosjekt, eget nett og egen database.
+# Styres bare med prove.sh. Leser aldri .env og når ikke den ekte tjenesten.
+name: kontakter-prove
+
+services:
+  kontakter-prove:
+    build: .
+    image: kontakter-prove:latest
+    container_name: kontakter-prove
+    ports:
+      - "127.0.0.1:8001:8000"
+    networks:
+      - kontakter-prove-nett
+    depends_on:
+      kontakter-prove-db:
+        condition: service_healthy
+    environment:
+      - DATABASE_URL=postgres://kontakter:prove@kontakter-prove-db:5432/kontakter
+      - BASE_URL=http://127.0.0.1:8001
+      - COOKIE_SECURE=false
+      - SMS_AKTIV=false
+      - GATEWAYAPI_TOKEN=
+      - SMS_SENDER=
+      - TJENESTE_TOKEN=prove-tjeneste-token
+      - NOKKEL_URL=${PROVE_NOKKEL_URL-http://kontakter-prove-nokkel:8100}
+      - NOKKEL_TOKEN=prove-nokkel-token
+
+  kontakter-prove-db:
+    image: postgres:18
+    container_name: kontakter-prove-db
+    networks:
+      - kontakter-prove-nett
+    environment:
+      - POSTGRES_USER=kontakter
+      - POSTGRES_PASSWORD=prove
+      - POSTGRES_DB=kontakter
+    volumes:
+      - kontakter-prove-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kontakter -d kontakter"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+# Liksom-Nøkkel (kontakter-prove-nokkel) kommer i steg 5.
+
+networks:
+  kontakter-prove-nett:
+    name: kontakter-prove-nett
+
+volumes:
+  kontakter-prove-data:
+    name: kontakter-prove-data
