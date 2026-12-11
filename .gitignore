@@ -1,5 +1,6 @@
 data/
 .env
+secrets/
 target/
 frontend/node_modules/
 frontend/dist/
