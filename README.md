@@ -67,21 +67,35 @@ Kommandoen lager firmaet KODE15 AS hvis det mangler, og personen med rollen
 
 `.env` ligger ikke i Git. `.env.example` viser formen.
 
+Hemmelighetene ligger ikke i `.env`. Masterkopien er i Bitwarden, og Bitvordr
+leverer dem som filer til `secrets/` (gitignorert, 600):
+
+| Fil | Leses som | Bitvordr-navn |
+|---|---|---|
+| `secrets/postgres/PASS` | `DATABASE_PASSORD_FIL` | `kontakter/postgres/USER` + `PASS` |
+| `secrets/gatewayapi/TOKEN-VALUE` | `GATEWAYAPI_TOKEN_FIL` | `kontakter/gatewayapi/TOKEN-NAME` + `TOKEN-VALUE` |
+| `secrets/tjeneste/TOKEN-VALUE` | `TJENESTE_TOKEN_FIL` | `kontakter/tjeneste/TOKEN-NAME` + `TOKEN-VALUE` |
+
+`compose.yaml` monterer filene som Compose-secrets under `/run/secrets/`.
+Uten `<NAVN>_FIL` leses `<NAVN>` fra miljøet, slik prøvene gjør. Ny verdi:
+roter i Bitvordr, lever, og start containeren på nytt.
+
 | Variabel | Hva |
 |---|---|
-| `DATABASE_URL` | adressen til databasen i Drengen `postgres`. Skrives aldri ut |
+| `DATABASE_URL` | adressen til databasen i Drengen `postgres`, uten passord. Skrives aldri ut |
+| `DATABASE_PASSORD` | passordet, settes inn i `DATABASE_URL` (fra fil, se over) |
 | `BASE_URL` | den offentlige adressen (logges ved start) |
 | `COOKIE_SECURE` | sesjonscookien får `Secure` (mangler = `true`) |
-| `GATEWAYAPI_TOKEN` | token til GatewayAPI |
+| `GATEWAYAPI_TOKEN` | token til GatewayAPI (fra fil, se over) |
 | `SMS_SENDER` | avsender på SMS |
 | `SMS_AKTIV` | `true` sender ekte SMS (mangler = `false`: koden skrives i loggen) |
-| `TJENESTE_TOKEN` | token for `api/tjeneste/…` (tomt = API-et svarer 503) |
+| `TJENESTE_TOKEN` | token for `api/tjeneste/…` (fra fil, se over; tomt = API-et svarer 503) |
 | `NOKKEL_URL` | adressen til Nøkkel (tomt = ikke koblet) |
 | `NOKKEL_TOKEN` | token mot Nøkkel (tomt = ikke koblet) |
 
 ## API for tjenester
 
-Alle kall har `Authorization: Bearer {TJENESTE_TOKEN}`. Uten token i `.env`
+Alle kall har `Authorization: Bearer {TJENESTE_TOKEN}`. Uten token
 svarer API-et 503, mangler eller feil token gir 401.
 
 `api/tjeneste/*` nås bare innenfra: fra `drengr-nett` (`kontakter:8000`) eller

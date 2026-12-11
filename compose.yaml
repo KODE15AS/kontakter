@@ -8,6 +8,15 @@ services:
     # vente ti sekunder og drepe den hver gang Prosjektet lukkes.
     init: true
     env_file: .env
+    # Hemmelighetene leveres av Bitvordr til secrets/ og leses som filer.
+    environment:
+      DATABASE_PASSORD_FIL: /run/secrets/postgres_pass
+      GATEWAYAPI_TOKEN_FIL: /run/secrets/gatewayapi_token
+      TJENESTE_TOKEN_FIL: /run/secrets/tjeneste_token
+    secrets:
+      - postgres_pass
+      - gatewayapi_token
+      - tjeneste_token
     ports:
       - "127.0.0.1:8000:8000"
     networks:
@@ -20,3 +29,11 @@ networks:
     external: true
   postgres-nett:
     external: true
+
+secrets:
+  postgres_pass:
+    file: ./secrets/postgres/PASS
+  gatewayapi_token:
+    file: ./secrets/gatewayapi/TOKEN-VALUE
+  tjeneste_token:
+    file: ./secrets/tjeneste/TOKEN-VALUE
