@@ -104,14 +104,34 @@ super admin opprettes fra kommandolinjen:
 
 # 7. Adminflaten
 
-Flaten fra etappe 1 beholdes, med disse endringene:
+Flaten følger KODE15s web-profil. Den viktigste brukeren er firma-admin som
+gir en gjest adgang fra mobilen i døra; det skal ta under 20 sekunder.
+«Gi adgang» kan derfor startes fra alle sider.
 
-- Roller, grupper og rettigheter får egne visninger. Bare super admin ser
-  dem.
-- Personkortet viser hvert firma personen hører til, med roller, sluttid og
-  koblingen til Fiken.
-- Firma-admin bruker samme flate, men ser bare sitt eget firma, også i
-  loggen. Serveren håndhever det; flaten skjuler bare.
+| Side | Innhold |
+|---|---|
+| Startside | «I dag» (utløper i dag, varsler, «Gi adgang») over nummererte ruter til områdene |
+| Gi adgang | panel: hvem (søk eller nytt nummer), rolle, sluttid; spørsmålet om flere firmaer kommer her |
+| Personer | liste med søk og filter; personkort med fanene Roller og sluttid, Firmaer, Nøkkel og Logg |
+| Firmaer | liste; firmakort med fanene Personer, Grupper og roller, Fiken og Logg; nytt firma starter med organisasjonsnummer |
+| Tilgangsstyring | roller, grupper og rettigheter; bare super admin |
+| Varsler | avvik fra Fiken og meldinger til Nøkkel som ikke kom frem, hver med én handling som løser dem |
+| Logg | hvem gjorde hva, med filter på person, firma og type |
+
+Firma-admin ser de samme sidene, bortsett fra Tilgangsstyring, men bare for
+sitt eget firma. Serveren håndhever det; flaten skjuler bare.
+
+Personer og firmaer åpnes i et sidepanel ved siden av listen, som fyller
+skjermen på mobil. Listene filtreres i nettleseren mens du skriver.
+Endringer vises med en gang og kan angres i noen sekunder; å gi en rolle
+vises likevel først når serveren har godkjent den. Bare «Avslutt nå» på en
+annens adgang og deaktivering ber om bekreftelse. Ctrl+K åpner ett søk for
+personer, firmaer og handlinger. Brødsmuler står på alle sider under
+startsiden, og sluttid vises alltid i klartekst.
+
+Komponentene flaten trenger utover dagens web-profil, skal inn i
+`webprofil-kode15` før de brukes (peker til `raven-platform` i
+`handover/`).
 
 # 8. Nøkkel
 
