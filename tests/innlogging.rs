@@ -110,23 +110,34 @@ async fn admin_lager_firmaet_første_gang_og_ikke_andre_gang() {
     // Samme nummer en gang til gir samme person.
     let (p3, _) = lag_admin(&o.pool, "A", "40000001").await.unwrap().unwrap();
     assert_eq!(p1, p3);
-    let roller: i64 = sqlx::query_scalar("select count(*) from person_rolle where rolle = 'admin'")
-        .fetch_one(&o.pool)
-        .await
-        .unwrap();
+    let roller: i64 = sqlx::query_scalar(
+        "select count(*) from tildeling t join rolle r on r.id = t.rolle_id where r.slug = 'super-admin'",
+    )
+    .fetch_one(&o.pool)
+    .await
+    .unwrap();
     assert_eq!(roller, 2);
 }
 
 #[tokio::test]
-async fn admin_stopper_når_nummeret_er_i_et_annet_firma() {
+async fn admin_med_nummer_i_et_annet_firma_hører_til_begge() {
     let o = oppsett().await;
     sqlx::query("insert into firma (navn) values ('Andre AS')").execute(&o.pool).await.unwrap();
-    sqlx::query("insert into person (navn, firma_id, mobil) select 'X', id, '+4740000005' from firma")
+    sqlx::query("insert into person (navn, mobil) values ('X', '+4740000005')")
         .execute(&o.pool)
         .await
         .unwrap();
-    let svar = lag_admin(&o.pool, "X", "40000005").await.unwrap();
-    assert!(svar.is_err());
+    sqlx::query("insert into tilknytning (person_id, firma_id) select p.id, f.id from person p, firma f")
+        .execute(&o.pool)
+        .await
+        .unwrap();
+    let (p, _) = lag_admin(&o.pool, "X", "40000005").await.unwrap().unwrap();
+    let firmaer: i64 = sqlx::query_scalar("select count(*) from tilknytning where person_id = $1")
+        .bind(p)
+        .fetch_one(&o.pool)
+        .await
+        .unwrap();
+    assert_eq!(firmaer, 2);
 }
 
 #[tokio::test]
@@ -147,7 +158,7 @@ async fn ukjent_nummer_får_likt_svar_og_ingen_kode() {
 }
 
 #[tokio::test]
-async fn admin_i_annet_firma_og_inaktiv_admin_får_ingen_kode() {
+async fn inaktiv_admin_utløpt_firma_admin_og_gjest_får_ingen_kode_men_firma_admin_får() {
     let o = oppsett().await;
     lag_admin(&o.pool, "Inaktiv", "40000003").await.unwrap().unwrap();
     sqlx::query("update person set aktiv = false where mobil = '+4740000003'")
@@ -155,18 +166,31 @@ async fn admin_i_annet_firma_og_inaktiv_admin_får_ingen_kode() {
         .await
         .unwrap();
     sqlx::query("insert into firma (navn) values ('Andre AS')").execute(&o.pool).await.unwrap();
-    sqlx::query("insert into person (navn, firma_id, mobil) select 'Firmaadmin', id, '+4740000004' from firma where navn = 'Andre AS'")
+    for (mobil, rolle, slutt) in [
+        ("+4740000004", "firma-admin", "now() - interval '1 minute'"),
+        ("+4740000006", "gjest", "now() + interval '1 hour'"),
+        ("+4740000007", "firma-admin", "now() + interval '1 hour'"),
+    ] {
+        sqlx::query(&format!(
+            "with p as (insert into person (navn, mobil) values ('P', $1) returning id), \
+                  f as (select id from firma where navn = 'Andre AS'), \
+                  k as (insert into tilknytning (person_id, firma_id) select p.id, f.id from p, f) \
+             insert into tildeling (person_id, firma_id, rolle_id, gyldig_til) \
+             select p.id, f.id, r.id, {slutt} from p, f, rolle r where r.slug = $2"
+        ))
+        .bind(mobil)
+        .bind(rolle)
         .execute(&o.pool)
         .await
         .unwrap();
-    sqlx::query("insert into person_rolle (person_id, rolle) select id, 'admin' from person where mobil = '+4740000004'")
-        .execute(&o.pool)
-        .await
-        .unwrap();
+    }
 
     assert_eq!(be_om_kode(&o, "40000003").await.svar.status, 200);
     assert_eq!(be_om_kode(&o, "40000004").await.svar.status, 200);
+    assert_eq!(be_om_kode(&o, "40000006").await.svar.status, 200);
     assert!(o.sms.fanget().is_empty());
+    assert_eq!(be_om_kode(&o, "40000007").await.svar.status, 200);
+    assert_eq!(o.sms.fanget().len(), 1);
 }
 
 #[tokio::test]
@@ -279,7 +303,11 @@ async fn meg_uten_sesjon_gir_200_med_innlogget_false_og_resten_gir_401() {
         "/api/personer/1",
         "/api/firmaer",
         "/api/firmaer/1",
-        "/api/adgangsgrupper",
+        "/api/roller",
+        "/api/grupper",
+        "/api/rettigheter",
+        "/api/varsler",
+        "/api/oversikt",
         "/api/logg",
     ] {
         assert_eq!(hent(&o.ruter, sti).await.status, 401, "GET {sti}");
@@ -292,12 +320,17 @@ async fn meg_uten_sesjon_gir_200_med_innlogget_false_og_resten_gir_401() {
     for sti in [
         "/api/firmaer",
         "/api/personer",
-        "/api/adgangsgrupper",
+        "/api/roller",
+        "/api/grupper",
         "/api/utlogging",
-        "/api/personer/1/adgang",
+        "/api/tildelinger",
         "/api/personer/1/invitasjon",
-        "/api/adgang/1/forleng",
-        "/api/adgang/1/avslutt",
+        "/api/personer/1/firmaer",
+        "/api/tildelinger/1/endre",
+        "/api/tildelinger/1/avslutt",
+        "/api/tildelinger/1/angre",
+        "/api/varsler/1/lost",
+        "/api/fiken/synk",
     ] {
         let s = post_json(&o.ruter, sti, json!({}), &[], true).await;
         assert_eq!(s.svar.status, 401, "POST {sti}");

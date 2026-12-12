@@ -3,12 +3,14 @@
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use serde_json::json;
+use serde_json::{json, Value};
 
 #[derive(Debug)]
 pub struct Feil {
     pub status: StatusCode,
     pub melding: String,
+    /// Mer i svaret, ved siden av `feil` (for eksempel personen som alt finnes).
+    pub data: Option<Value>,
 }
 
 impl Feil {
@@ -16,6 +18,7 @@ impl Feil {
         Feil {
             status,
             melding: melding.into(),
+            data: None,
         }
     }
 
@@ -27,6 +30,11 @@ impl Feil {
         Feil::ny(StatusCode::NOT_FOUND, "Fant ikke siden")
     }
 
+    /// 403: innlogget, men uten rett til dette.
+    pub fn forbudt(melding: impl Into<String>) -> Feil {
+        Feil::ny(StatusCode::FORBIDDEN, melding)
+    }
+
     /// 400 med en melding som vises i klartekst.
     pub fn bad(melding: impl Into<String>) -> Feil {
         Feil::ny(StatusCode::BAD_REQUEST, melding)
@@ -34,6 +42,11 @@ impl Feil {
 
     pub fn ugyldig() -> Feil {
         Feil::bad("Forespørselen er ikke gyldig")
+    }
+
+    pub fn med(mut self, data: Value) -> Feil {
+        self.data = Some(data);
+        self
     }
 }
 
@@ -52,6 +65,12 @@ impl From<sqlx::Error> for Feil {
 
 impl IntoResponse for Feil {
     fn into_response(self) -> Response {
-        (self.status, Json(json!({ "feil": self.melding }))).into_response()
+        let mut kropp = json!({ "feil": self.melding });
+        if let (Some(Value::Object(ekstra)), Value::Object(k)) = (self.data, &mut kropp) {
+            for (n, v) in ekstra {
+                k.insert(n, v);
+            }
+        }
+        (self.status, Json(kropp)).into_response()
     }
 }

@@ -13,6 +13,8 @@ pub struct Konfig {
     pub tjeneste_token: Option<String>,
     pub nokkel_url: Option<String>,
     pub nokkel_token: Option<String>,
+    pub regnskapssjef_url: Option<String>,
+    pub regnskapssjef_token: Option<String>,
 }
 
 fn valgfri(navn: &str) -> Option<String> {
@@ -70,6 +72,8 @@ impl Konfig {
             tjeneste_token: hemmelighet("TJENESTE_TOKEN")?,
             nokkel_url: valgfri("NOKKEL_URL"),
             nokkel_token: valgfri("NOKKEL_TOKEN"),
+            regnskapssjef_url: valgfri("REGNSKAPSSJEF_URL"),
+            regnskapssjef_token: hemmelighet("REGNSKAPSSJEF_TOKEN")?,
         })
     }
 }
@@ -87,6 +91,8 @@ impl fmt::Debug for Konfig {
             .field("tjeneste_token_satt", &self.tjeneste_token.is_some())
             .field("nokkel_url_satt", &self.nokkel_url.is_some())
             .field("nokkel_token_satt", &self.nokkel_token.is_some())
+            .field("regnskapssjef_url_satt", &self.regnskapssjef_url.is_some())
+            .field("regnskapssjef_token_satt", &self.regnskapssjef_token.is_some())
             .finish()
     }
 }

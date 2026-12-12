@@ -1,5 +1,5 @@
 //! Engangskode, sesjon, grenser for kode, kravet om `X-Kontakter: 1` og
-//! uttrekket «innlogget admin».
+//! uttrekket «innlogget» (se `tilgang`).
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -20,6 +20,7 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 
 use crate::feil::Feil;
+use crate::tilgang::{self, Innlogget, KAN_LOGGE_INN};
 use crate::{hendelse, normaliser, Tilstand};
 
 pub const COOKIE_NAVN: &str = "kontakter_sesjon";
@@ -27,14 +28,6 @@ pub const FIRMA: &str = "KODE15 AS";
 const KODE_FORSOK: i32 = 5;
 const SESJON_SIDEN_SIST: &str = "12 hours";
 const SESJON_HOEYST: &str = "7 days";
-
-/// Den innloggede admin, lagt på forespørselen av mellomvaren.
-#[derive(Clone, Debug)]
-pub struct Innlogget {
-    pub person_id: i64,
-    pub navn: String,
-    pub sesjon_hash: String,
-}
 
 fn sha(s: &str) -> String {
     hex::encode(Sha256::digest(s.as_bytes()))
@@ -92,15 +85,12 @@ struct KodeInn {
     mobil: String,
 }
 
-/// Aktiv person med rollen `admin` i det aktive firmaet KODE15 AS.
+/// Aktiv person som er super admin eller firma-admin nå.
 async fn admin_med_mobil(db: &PgPool, mobil: &str) -> Result<Option<i64>, Feil> {
-    Ok(sqlx::query_scalar(
-        "select p.id from person p join firma f on f.id = p.firma_id \
-         where p.mobil = $1 and p.aktiv and f.aktiv and f.navn = $2 \
-         and exists (select 1 from person_rolle r where r.person_id = p.id and r.rolle = 'admin')",
-    )
+    Ok(sqlx::query_scalar(&format!(
+        "select p.id from person p where p.mobil = $1 and p.aktiv and {KAN_LOGGE_INN}"
+    ))
     .bind(mobil)
-    .bind(FIRMA)
     .fetch_optional(db)
     .await?)
 }
@@ -221,6 +211,7 @@ pub async fn logg_inn(State(t): State<Tilstand>, kropp: Bytes) -> Result<Respons
         "innlogging",
         Some(&format!("person:{person_id}")),
         None,
+        None,
     )
     .await?;
     tx.commit().await?;
@@ -253,12 +244,24 @@ pub async fn meg(
     inn: Option<Extension<Innlogget>>,
 ) -> Json<Value> {
     match inn {
-        Some(Extension(inn)) => Json(json!({
-            "innlogget": true,
-            "id": inn.person_id,
-            "navn": inn.navn,
-            "nokkel_koblet": t.nokkel.is_some(),
-        })),
+        Some(Extension(inn)) => {
+            let firmaer: Vec<(i64, String)> = sqlx::query_as(
+                "select id, navn from firma where id = any($1) order by lower(navn), id",
+            )
+            .bind(&inn.firmaer)
+            .fetch_all(&t.db)
+            .await
+            .unwrap_or_default();
+            Json(json!({
+                "innlogget": true,
+                "id": inn.person_id,
+                "navn": inn.navn,
+                "super_admin": inn.super_admin,
+                "firmaer": firmaer.into_iter().map(|(id, navn)| json!({"id": id, "navn": navn})).collect::<Vec<_>>(),
+                "nokkel_koblet": t.nokkel.is_some(),
+                "fiken_koblet": t.fiken.is_some(),
+            }))
+        }
         None => Json(json!({ "innlogget": false })),
     }
 }
@@ -279,39 +282,38 @@ fn sesjonstoken(headere: &HeaderMap) -> Option<String> {
     None
 }
 
-/// Slår opp sesjonen, krever at personen fortsatt er aktiv admin i KODE15 AS,
-/// og forlenger den til 12 timer fra nå (høyst 7 dager fra innloggingen).
+/// Slår opp sesjonen, krever at personen fortsatt kan logge inn, og
+/// forlenger den til 12 timer fra nå (høyst 7 dager fra innloggingen).
 async fn hent_sesjon(db: &PgPool, token: &str) -> Result<Option<Innlogget>, sqlx::Error> {
     let hash = sha(token);
     let rad: Option<(i64, String)> = sqlx::query_as(&format!(
         "update sesjon s set utloper = least(now() + interval '{SESJON_SIDEN_SIST}', \
                                              s.opprettet + interval '{SESJON_HOEYST}') \
-         from person p join firma f on f.id = p.firma_id \
+         from person p \
          where s.hash = $1 and p.id = s.person_id \
            and s.utloper > now() and s.opprettet + interval '{SESJON_HOEYST}' > now() \
-           and p.aktiv and f.aktiv and f.navn = $2 \
-           and exists (select 1 from person_rolle r where r.person_id = p.id and r.rolle = 'admin') \
+           and p.aktiv and {KAN_LOGGE_INN} \
          returning p.id, p.navn"
     ))
     .bind(&hash)
-    .bind(FIRMA)
     .fetch_optional(db)
     .await?;
-    Ok(rad.map(|(person_id, navn)| Innlogget {
-        person_id,
-        navn,
-        sesjon_hash: hash,
-    }))
+    match rad {
+        Some((person_id, navn)) => Ok(Some(tilgang::last(db, person_id, navn, hash).await?)),
+        None => Ok(None),
+    }
 }
 
-/// Under `api/`: 403 på endrende kall uten `X-Kontakter: 1`, og 401 uten
-/// sesjon (unntatt `api/kode`, `api/innlogging` og `api/tjeneste/…`).
+/// Under `api/`: 403 på endrende kall uten `X-Kontakter: 1` (unntatt
+/// `api/tjeneste/…`, som har Bearer), og 401 uten sesjon (unntatt
+/// `api/kode`, `api/innlogging` og `api/tjeneste/…`).
 /// `GET api/meg` slår opp sesjonen når den finnes, men slipper kallet
 /// gjennom uten: handleren svarer da `{"innlogget": false}`.
 pub async fn mellomvare(State(t): State<Tilstand>, mut req: Request, neste: Next) -> Response {
     let sti = req.uri().path().to_string();
     if sti == "/api" || sti.starts_with("/api/") {
-        let endrer = !matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
+        let endrer = !matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS)
+            && !sti.starts_with("/api/tjeneste/");
         let har_header = req
             .headers()
             .get("x-kontakter")

@@ -24,6 +24,8 @@ services:
       - TJENESTE_TOKEN=prove-tjeneste-token
       - NOKKEL_URL=${PROVE_NOKKEL_URL-http://kontakter-prove-nokkel:8100}
       - NOKKEL_TOKEN=prove-nokkel-token
+      - REGNSKAPSSJEF_URL=http://kontakter-prove-regnskapssjef:8106
+      - REGNSKAPSSJEF_TOKEN=prove-regnskapssjef-token
 
   kontakter-prove-db:
     image: postgres:18
@@ -57,6 +59,20 @@ services:
         condition: service_started
     environment:
       - NOKKEL_TOKEN=prove-nokkel-token
+
+  # Liksom-Regnskapssjef (Fiken) med eksempelkontakter: bare for prøveutgaven.
+  kontakter-prove-regnskapssjef:
+    image: kontakter-prove:latest
+    pull_policy: never
+    container_name: kontakter-prove-regnskapssjef
+    command: ["tjeneste", "liksom-regnskapssjef"]
+    networks:
+      - kontakter-prove-nett
+    depends_on:
+      kontakter-prove:
+        condition: service_started
+    environment:
+      - REGNSKAPSSJEF_TOKEN=prove-regnskapssjef-token
 
 networks:
   kontakter-prove-nett:

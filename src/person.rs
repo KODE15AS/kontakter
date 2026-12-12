@@ -1,86 +1,18 @@
-//! Personer: liste med søk og filter, ny, rediger og personkortet.
-
-use std::collections::HashMap;
+//! Personer: liste, personkort, ny (også i et firma til), endre og
+//! tilknytningene til firmaer. Mobil og e-post er unike i hele registeret.
 
 use axum::body::Bytes;
-use axum::extract::{Extension, Path, Query, State};
+use axum::extract::{Extension, Path, State};
+use axum::http::StatusCode;
 use axum::Json;
 use serde_json::{json, Map, Value};
 use sqlx::PgConnection;
 
 use crate::feil::{id_fra, Feil};
-use crate::firma::{json_fra, objekt, opprett as opprett_firma, valgfri_bool};
-use crate::innlogging::{Innlogget, FIRMA};
+use crate::firma::{json_fra, objekt, opprett as opprett_firma, valgfri_bool, valgfri_id};
+use crate::tilgang::{self, Innlogget};
+use crate::tildeling::{self, gitt_svar, valg_fra};
 use crate::{hendelse, normaliser, Tilstand};
-
-pub const ROLLER: [&str; 6] = ["admin", "ansatt", "student", "leietager", "leverandør", "gjest"];
-
-/// Krok til steg 4: når en person deaktiveres, avsluttes alle løpende adganger
-/// (sluttiden settes til nå).
-pub async fn avslutt_adgang(conn: &mut PgConnection, person_id: i64) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "update person_adgang set gyldig_til = now() \
-         where person_id = $1 and (gyldig_til is null or gyldig_til > now())",
-    )
-    .bind(person_id)
-    .execute(conn)
-    .await?;
-    Ok(())
-}
-
-fn roller_fra(o: &Map<String, Value>) -> Result<Option<Vec<String>>, Feil> {
-    let Some(v) = o.get("roller") else {
-        return Ok(None);
-    };
-    let Value::Array(liste) = v else {
-        return Err(Feil::bad("Roller må være en liste"));
-    };
-    let mut ut: Vec<String> = Vec::new();
-    for r in liste {
-        let Value::String(s) = r else {
-            return Err(Feil::bad("Roller må være en liste med tekst"));
-        };
-        let s = s.trim().to_lowercase();
-        if !ROLLER.contains(&s.as_str()) {
-            return Err(Feil::bad(format!("Ukjent rolle: {s}")));
-        }
-        if !ut.contains(&s) {
-            ut.push(s);
-        }
-    }
-    ut.sort();
-    Ok(Some(ut))
-}
-
-async fn mobil_ledig(conn: &mut PgConnection, mobil: &str, unntatt: Option<i64>) -> Result<(), Feil> {
-    let finnes: bool = sqlx::query_scalar(
-        "select exists (select 1 from person where mobil = $1 and id <> coalesce($2, 0))",
-    )
-    .bind(mobil)
-    .bind(unntatt)
-    .fetch_one(conn)
-    .await?;
-    if finnes {
-        Err(Feil::bad("Mobilnummeret er alt registrert på en annen person"))
-    } else {
-        Ok(())
-    }
-}
-
-async fn epost_ledig(conn: &mut PgConnection, epost: &str, unntatt: Option<i64>) -> Result<(), Feil> {
-    let finnes: bool = sqlx::query_scalar(
-        "select exists (select 1 from person where epost = $1 and id <> coalesce($2, 0))",
-    )
-    .bind(epost)
-    .bind(unntatt)
-    .fetch_one(conn)
-    .await?;
-    if finnes {
-        Err(Feil::bad("E-postadressen er alt registrert på en annen person"))
-    } else {
-        Ok(())
-    }
-}
 
 fn mobil_felt(o: &Map<String, Value>) -> Result<Option<Option<String>>, Feil> {
     normaliser::valgfri_tekst(o, "mobil")?
@@ -94,104 +26,114 @@ fn epost_felt(o: &Map<String, Value>) -> Result<Option<Option<String>>, Feil> {
         .transpose()
 }
 
-// --- Lesing --------------------------------------------------------------------
-
-const PERSON_JSON: &str = "json_build_object('id', p.id, 'navn', p.navn, 'mobil', p.mobil, 'epost', p.epost, \
-    'mobil_bekreftet', p.mobil_bekreftet, 'epost_bekreftet', p.epost_bekreftet, 'aktiv', p.aktiv, \
-    'firma_id', p.firma_id, \
-    'firma', json_build_object('id', f.id, 'navn', f.navn, 'orgnr', f.orgnr, 'aktiv', f.aktiv), \
-    'roller', coalesce((select json_agg(x.rolle order by x.rolle) from person_rolle x where x.person_id = p.id), '[]'::json), \
-    'adgang_utloper_i_dag', (select min(a.gyldig_til) from person_adgang a where a.person_id = p.id \
-        and a.gyldig_til > now() and a.gyldig_til < ((date_trunc('day', now() at time zone 'Europe/Oslo') + interval '1 day') at time zone 'Europe/Oslo')), \
-    'opprettet', p.opprettet, 'endret', p.endret)";
-
-fn escape_like(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+/// Personen som alt har mobilen eller e-posten, unntatt `unntatt`.
+pub async fn finnes(
+    conn: &mut PgConnection,
+    mobil: Option<&str>,
+    epost: Option<&str>,
+    unntatt: Option<i64>,
+) -> Result<Option<(i64, String, bool)>, sqlx::Error> {
+    // (id, navn, treff på mobil)
+    sqlx::query_as(
+        "select id, navn, coalesce(mobil = $1, false) as paa_mobil from person \
+         where ((mobil = $1) or (epost = $2)) and id <> coalesce($3, 0) \
+         order by coalesce(mobil = $1, false) desc limit 1",
+    )
+    .bind(mobil)
+    .bind(epost)
+    .bind(unntatt)
+    .fetch_optional(conn)
+    .await
 }
 
+fn opptatt(paa_mobil: bool) -> Feil {
+    if paa_mobil {
+        Feil::bad("Mobilnummeret er alt registrert på en annen person")
+    } else {
+        Feil::bad("E-postadressen er alt registrert på en annen person")
+    }
+}
+
+// --- Lesing --------------------------------------------------------------------
+
+/// Personen med firmaene og rollene i firmaene den innloggede ser.
+const PERSON_JSON: &str = "json_build_object('id', p.id, 'navn', p.navn, 'mobil', p.mobil, 'epost', p.epost, \
+    'mobil_bekreftet', p.mobil_bekreftet, 'epost_bekreftet', p.epost_bekreftet, 'aktiv', p.aktiv, \
+    'firmaer', coalesce((select json_agg(json_build_object('id', f.id, 'navn', f.navn, 'privat', f.privat, \
+            'fiken_kontaktperson_id', k.fiken_kontaktperson_id, 'fiken_kontakt_id', f.fiken_kontakt_id) \
+            order by lower(f.navn)) \
+        from tilknytning k join firma f on f.id = k.firma_id \
+        where k.person_id = p.id and ($1::bigint[] is null or k.firma_id = any($1))), '[]'::json), \
+    'roller', coalesce((select json_agg(distinct r.navn) from tildeling t join rolle r on r.id = t.rolle_id \
+        where t.person_id = p.id and (t.gyldig_til is null or t.gyldig_til > now()) \
+          and ($1::bigint[] is null or t.firma_id = any($1))), '[]'::json), \
+    'rolle_ider', coalesce((select json_agg(distinct t.rolle_id) from tildeling t \
+        where t.person_id = p.id and (t.gyldig_til is null or t.gyldig_til > now()) \
+          and ($1::bigint[] is null or t.firma_id = any($1))), '[]'::json), \
+    'utloper_i_dag', (select min(t.gyldig_til) from tildeling t where t.person_id = p.id \
+        and t.gyldig_til > now() \
+        and t.gyldig_til < ((date_trunc('day', now() at time zone 'Europe/Oslo') + interval '1 day') at time zone 'Europe/Oslo') \
+        and ($1::bigint[] is null or t.firma_id = any($1))), \
+    'opprettet', p.opprettet, 'endret', p.endret)";
+
+/// Personene den innloggede ser, også de inaktive. Flaten filtrerer selv.
 pub async fn liste(
     State(t): State<Tilstand>,
-    Query(sp): Query<HashMap<String, String>>,
+    Extension(inn): Extension<Innlogget>,
 ) -> Result<Json<Value>, Feil> {
-    let inaktive = sp.get("inaktive").map(|v| v == "1").unwrap_or(false);
-    let utloper_i_dag = sp.get("utloper_i_dag").map(|v| v == "1").unwrap_or(false);
-    let firma: Option<i64> = match sp.get("firma").filter(|v| !v.is_empty()) {
-        Some(v) => Some(v.parse().map_err(|_| Feil::bad("Firma må være et tall"))?),
-        None => None,
-    };
-    let rolle = sp.get("rolle").filter(|v| !v.is_empty()).cloned();
-    let (q, q_mobil) = match sp.get("q").map(|s| s.trim()).filter(|s| !s.is_empty()) {
-        Some(s) => {
-            let uten: String = s.chars().filter(|c| !c.is_whitespace() && *c != '-').collect();
-            (Some(format!("%{}%", escape_like(s))), Some(format!("%{}%", escape_like(&uten))))
-        }
-        None => (None, None),
-    };
     let tekst: String = sqlx::query_scalar(&format!(
         "select coalesce(json_agg(r.j order by lower(r.navn), r.id), '[]'::json)::text from ( \
-           select p.id, p.navn, {PERSON_JSON} as j \
-           from person p join firma f on f.id = p.firma_id \
-           where ($1 or p.aktiv) \
-             and ($2::bigint is null or p.firma_id = $2) \
-             and ($3::text is null or exists (select 1 from person_rolle x where x.person_id = p.id and x.rolle = $3)) \
-             and ($4::text is null or p.navn ilike $4 or p.epost ilike $4 or f.navn ilike $4 or p.mobil ilike $5) \
-             and (not $6 or exists (select 1 from person_adgang a where a.person_id = p.id \
-                  and a.gyldig_til > now() \
-                  and a.gyldig_til < ((date_trunc('day', now() at time zone 'Europe/Oslo') + interval '1 day') at time zone 'Europe/Oslo'))) \
-         ) r"
+           select p.id, p.navn, {PERSON_JSON} as j from person p \
+           where ($1::bigint[] is null or exists (select 1 from tilknytning k \
+                  where k.person_id = p.id and k.firma_id = any($1)))) r"
     ))
-    .bind(inaktive)
-    .bind(firma)
-    .bind(rolle)
-    .bind(q)
-    .bind(q_mobil)
-    .bind(utloper_i_dag)
+    .bind(inn.omfang())
     .fetch_one(&t.db)
     .await?;
     Ok(Json(json_fra(tekst)))
 }
 
-async fn person_json(conn: &mut PgConnection, id: i64) -> Result<Value, Feil> {
+async fn person_json(conn: &mut PgConnection, inn: &Innlogget, id: i64) -> Result<Value, Feil> {
     let tekst: Option<String> = sqlx::query_scalar(&format!(
-        "select {PERSON_JSON}::text from person p join firma f on f.id = p.firma_id where p.id = $1"
+        "select {PERSON_JSON}::text from person p where p.id = $2"
     ))
+    .bind(inn.omfang())
     .bind(id)
     .fetch_optional(&mut *conn)
     .await?;
     tekst.map(json_fra).ok_or_else(Feil::ikke_funnet)
 }
 
-/// Personkortet: personen, firmaet, rollene, adgangene (også utløpte) og
-/// invitasjonene.
-async fn kort(conn: &mut PgConnection, id: i64) -> Result<Value, Feil> {
-    let mut p = person_json(&mut *conn, id).await?;
-    let adgang: String = sqlx::query_scalar(
-        "select coalesce(json_agg(r order by r.lopende desc, r.gitt desc, r.id desc), '[]'::json)::text from ( \
-           select a.id, a.gruppe, g.navn as gruppe_navn, a.gyldig_til, a.gitt, a.gitt_av, \
-                  (a.gyldig_til is null or a.gyldig_til > now()) as lopende \
-           from person_adgang a join adgangsgruppe g on g.slug = a.gruppe where a.person_id = $1) r",
-    )
-    .bind(id)
-    .fetch_one(&mut *conn)
-    .await?;
+/// Personkortet: personen, firmaene, tildelingene (også utløpte),
+/// invitasjonene, og om den innloggede kan endre personen.
+async fn kort(conn: &mut PgConnection, inn: &Innlogget, id: i64) -> Result<Value, Feil> {
+    tilgang::krev_se_person(&mut *conn, inn, id).await?;
+    let mut p = person_json(&mut *conn, inn, id).await?;
+    let tildelinger = tildeling::for_person(&mut *conn, inn, id).await?;
     let invitasjoner: String = sqlx::query_scalar(
         "select coalesce(json_agg(r order by r.tid desc, r.id desc), '[]'::json)::text from ( \
-           select id, tid, status, melding, sendt_av from invitasjon where person_id = $1) r",
+           select id, tid, status, melding, kanal, sendt_av from invitasjon where person_id = $1) r",
     )
     .bind(id)
     .fetch_one(&mut *conn)
     .await?;
+    let kan_endre = tilgang::krev_person(&mut *conn, inn, id).await.is_ok();
     if let Value::Object(o) = &mut p {
-        o.insert("adgang".into(), json_fra(adgang));
+        o.insert("tildelinger".into(), tildelinger);
         o.insert("invitasjoner".into(), json_fra(invitasjoner));
+        o.insert("kan_endre".into(), Value::Bool(kan_endre));
     }
     Ok(p)
 }
 
-pub async fn hent(State(t): State<Tilstand>, Path(id): Path<String>) -> Result<Json<Value>, Feil> {
+pub async fn hent(
+    State(t): State<Tilstand>,
+    Extension(inn): Extension<Innlogget>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, Feil> {
     let id = id_fra(&id)?;
     let mut c = t.db.acquire().await?;
-    Ok(Json(kort(&mut c, id).await?))
+    Ok(Json(kort(&mut c, &inn, id).await?))
 }
 
 // --- Ny ------------------------------------------------------------------------
@@ -208,6 +150,39 @@ async fn aktivt_firma(conn: &mut PgConnection, id: i64) -> Result<(), Feil> {
     }
 }
 
+async fn knytt(
+    conn: &mut PgConnection,
+    inn: &Innlogget,
+    person_id: i64,
+    firma_id: i64,
+) -> Result<bool, Feil> {
+    let ny = sqlx::query(
+        "insert into tilknytning (person_id, firma_id) values ($1, $2) on conflict do nothing",
+    )
+    .bind(person_id)
+    .bind(firma_id)
+    .execute(&mut *conn)
+    .await?
+    .rows_affected()
+        > 0;
+    if ny {
+        hendelse::skriv(
+            &mut *conn,
+            Some(inn.person_id),
+            "tilknytning.ny",
+            Some(&format!("person:{person_id}")),
+            Some(firma_id),
+            Some(json!({ "firma_id": firma_id })),
+        )
+        .await?;
+    }
+    Ok(ny)
+}
+
+/// `POST api/personer`. Firma er `firma_id`, `nytt_firma` eller
+/// `privatperson`. Med `rolle_id` og `valg` gis rollen i samme kall («Gi
+/// adgang»). Finnes mobilen eller e-posten alt, er svaret 409 med personen og
+/// firmaene; med `bekreft: true` knyttes personen da til firmaet i stedet.
 pub async fn ny(
     State(t): State<Tilstand>,
     Extension(inn): Extension<Innlogget>,
@@ -215,12 +190,7 @@ pub async fn ny(
 ) -> Result<Json<Value>, Feil> {
     let o = objekt(&kropp)?;
     let navn = normaliser::krev_navn(&o)?;
-
-    let firma_id = match o.get("firma_id") {
-        None | Some(Value::Null) => None,
-        Some(Value::Number(n)) => Some(n.as_i64().ok_or_else(|| Feil::bad("Firma må være et tall"))?),
-        Some(_) => return Err(Feil::bad("Firma må være et tall")),
-    };
+    let firma_id = valgfri_id(&o, "firma_id", "Firma må være et tall")?;
     let nytt_firma = match o.get("nytt_firma") {
         None | Some(Value::Null) => None,
         Some(Value::Object(f)) => {
@@ -234,6 +204,7 @@ pub async fn ny(
         Some(_) => return Err(Feil::ugyldig()),
     };
     let privat = valgfri_bool(&o, "privatperson")?.unwrap_or(false);
+    let bekreft = valgfri_bool(&o, "bekreft")?.unwrap_or(false);
     let antall = firma_id.is_some() as u8 + nytt_firma.is_some() as u8 + privat as u8;
     if antall == 0 {
         return Err(Feil::bad("Personen må høre til et firma"));
@@ -241,54 +212,110 @@ pub async fn ny(
     if antall > 1 {
         return Err(Feil::bad("Velg bare ett av firma, nytt firma og privatperson"));
     }
+    if (nytt_firma.is_some() || privat) && !inn.super_admin {
+        return Err(Feil::forbudt("Bare super admin kan lage nye firmaer"));
+    }
+    if let Some(f) = firma_id {
+        inn.krev_firma(f)?;
+    }
 
     let mobil = mobil_felt(&o)?.flatten();
     let epost = epost_felt(&o)?.flatten();
     if mobil.is_none() && epost.is_none() {
         return Err(Feil::bad("Mobil eller e-post må være satt"));
     }
-    let roller = roller_fra(&o)?.unwrap_or_default();
+    let rolle_id = valgfri_id(&o, "rolle_id", "Rollen må være et tall")?;
+    let valg = if rolle_id.is_some() { Some(valg_fra(&o)?) } else { None };
 
     let mut tx = t.db.begin().await?;
-    if let Some(m) = &mobil {
-        mobil_ledig(&mut tx, m, None).await?;
-    }
-    if let Some(e) = &epost {
-        epost_ledig(&mut tx, e, None).await?;
-    }
-    let firma = if let Some(id) = firma_id {
-        aktivt_firma(&mut tx, id).await?;
-        id
-    } else if let Some((fnavn, orgnr)) = nytt_firma {
-        opprett_firma(&mut tx, &fnavn, orgnr.as_deref(), inn.person_id).await?
-    } else {
-        opprett_firma(&mut tx, &navn, None, inn.person_id).await?
+    let funnet = finnes(&mut tx, mobil.as_deref(), epost.as_deref(), None).await?;
+
+    let (id, firma) = match funnet {
+        Some((eksisterende, enavn, paa_mobil)) => {
+            let firmaer: Vec<(i64, String)> = sqlx::query_as(
+                "select f.id, f.navn from tilknytning k join firma f on f.id = k.firma_id \
+                 where k.person_id = $1 order by lower(f.navn)",
+            )
+            .bind(eksisterende)
+            .fetch_all(&mut *tx)
+            .await?;
+            let Some(firma) = firma_id else {
+                return Err(opptatt(paa_mobil));
+            };
+            if firmaer.iter().any(|(f, _)| *f == firma) {
+                return Err(opptatt(paa_mobil));
+            }
+            if !bekreft {
+                let mut f = Feil::ny(
+                    StatusCode::CONFLICT,
+                    if paa_mobil {
+                        "Mobilnummeret er alt registrert i et annet firma"
+                    } else {
+                        "E-postadressen er alt registrert i et annet firma"
+                    },
+                );
+                f = f.med(json!({ "finnes": {
+                    "id": eksisterende,
+                    "navn": enavn,
+                    "firmaer": firmaer.iter().map(|(_, n)| n.clone()).collect::<Vec<_>>(),
+                }}));
+                return Err(f);
+            }
+            aktivt_firma(&mut tx, firma).await?;
+            knytt(&mut tx, &inn, eksisterende, firma).await?;
+            (eksisterende, firma)
+        }
+        None => {
+            let firma = if let Some(id) = firma_id {
+                aktivt_firma(&mut tx, id).await?;
+                id
+            } else if let Some((fnavn, orgnr)) = nytt_firma {
+                opprett_firma(&mut tx, &fnavn, orgnr.as_deref(), false, Some(inn.person_id)).await?
+            } else {
+                opprett_firma(&mut tx, &navn, None, true, Some(inn.person_id)).await?
+            };
+            let id: i64 = sqlx::query_scalar(
+                "insert into person (navn, mobil, epost) values ($1, $2, $3) returning id",
+            )
+            .bind(&navn)
+            .bind(&mobil)
+            .bind(&epost)
+            .fetch_one(&mut *tx)
+            .await?;
+            sqlx::query("insert into tilknytning (person_id, firma_id) values ($1, $2)")
+                .bind(id)
+                .bind(firma)
+                .execute(&mut *tx)
+                .await?;
+            hendelse::skriv(
+                &mut *tx,
+                Some(inn.person_id),
+                "person.opprettet",
+                Some(&format!("person:{id}")),
+                Some(firma),
+                Some(json!({ "firma_id": firma })),
+            )
+            .await?;
+            (id, firma)
+        }
     };
 
-    let id: i64 = sqlx::query_scalar(
-        "insert into person (navn, firma_id, mobil, epost) values ($1, $2, $3, $4) returning id",
-    )
-    .bind(&navn)
-    .bind(firma)
-    .bind(&mobil)
-    .bind(&epost)
-    .fetch_one(&mut *tx)
-    .await?;
-    sqlx::query("insert into person_rolle (person_id, rolle) select $1, unnest($2::text[])")
-        .bind(id)
-        .bind(&roller)
-        .execute(&mut *tx)
-        .await?;
-    hendelse::skriv(
-        &mut *tx,
-        Some(inn.person_id),
-        "person.opprettet",
-        Some(&format!("person:{id}")),
-        Some(json!({ "firma_id": firma, "roller": roller })),
-    )
-    .await?;
-    let svar = person_json(&mut tx, id).await?;
+    let gitt = match (rolle_id, valg) {
+        (Some(r), Some((v, tid))) => Some(tildeling::gi_i(&mut tx, &inn, id, firma, r, &v, tid).await?),
+        _ => None,
+    };
+    let person = person_json(&mut tx, &inn, id).await?;
     tx.commit().await?;
+    if gitt.is_some() {
+        t.meld_endret(id, Some(inn.person_id)).await;
+    }
+    if gitt.as_ref().map(|g| g.fiken).unwrap_or(false) {
+        t.vekk_fiken();
+    }
+    let mut svar = person;
+    if let (Value::Object(o), Some(g)) = (&mut svar, &gitt) {
+        o.insert("gitt".into(), gitt_svar(g));
+    }
     Ok(Json(svar))
 }
 
@@ -304,22 +331,16 @@ pub async fn endre(
     let o = objekt(&kropp)?;
 
     let mut tx = t.db.begin().await?;
-    let rad: Option<(String, Option<String>, Option<String>, bool, String)> = sqlx::query_as(
-        "select p.navn, p.mobil, p.epost, p.aktiv, f.navn from person p \
-         join firma f on f.id = p.firma_id where p.id = $1 for update of p",
+    tilgang::krev_person(&mut tx, &inn, id).await?;
+    let rad: Option<(String, Option<String>, Option<String>, bool)> = sqlx::query_as(
+        "select navn, mobil, epost, aktiv from person where id = $1 for update",
     )
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
-    let (navn0, mobil0, epost0, aktiv0, firma_navn) = rad.ok_or_else(Feil::ikke_funnet)?;
-    let roller0: Vec<String> =
-        sqlx::query_scalar("select rolle from person_rolle where person_id = $1 order by rolle")
-            .bind(id)
-            .fetch_all(&mut *tx)
-            .await?;
+    let (navn0, mobil0, epost0, aktiv0) = rad.ok_or_else(Feil::ikke_funnet)?;
 
     let mut felter: Vec<&str> = Vec::new();
-
     let mut navn = navn0.clone();
     if o.contains_key("navn") {
         let n = normaliser::krev_navn(&o)?;
@@ -328,41 +349,28 @@ pub async fn endre(
             felter.push("navn");
         }
     }
-
     let mut mobil = mobil0.clone();
-    let mut mobil_bekreftet_nullstilles = false;
     if let Some(v) = mobil_felt(&o)? {
         if v != mobil0 {
-            if let Some(m) = &v {
-                mobil_ledig(&mut tx, m, Some(id)).await?;
+            if v.is_some() && finnes(&mut tx, v.as_deref(), None, Some(id)).await?.is_some() {
+                return Err(opptatt(true));
             }
             mobil = v;
-            mobil_bekreftet_nullstilles = true;
             felter.push("mobil");
         }
     }
     let mut epost = epost0.clone();
-    let mut epost_bekreftet_nullstilles = false;
     if let Some(v) = epost_felt(&o)? {
         if v != epost0 {
-            if let Some(e) = &v {
-                epost_ledig(&mut tx, e, Some(id)).await?;
+            if v.is_some() && finnes(&mut tx, None, v.as_deref(), Some(id)).await?.is_some() {
+                return Err(opptatt(false));
             }
             epost = v;
-            epost_bekreftet_nullstilles = true;
             felter.push("epost");
         }
     }
     if mobil.is_none() && epost.is_none() {
         return Err(Feil::bad("Mobil eller e-post må være satt"));
-    }
-
-    let mut roller = roller0.clone();
-    if let Some(r) = roller_fra(&o)? {
-        if r != roller0 {
-            roller = r;
-            felter.push("roller");
-        }
     }
     let mut aktiv = aktiv0;
     let mut aktiv_endret = false;
@@ -372,30 +380,18 @@ pub async fn endre(
             aktiv_endret = true;
         }
     }
-
-    // Admin kan ikke stenge seg selv ute, og siste aktive admin er beskyttet.
-    let var_admin = roller0.iter().any(|r| r == "admin");
-    let er_admin = roller.iter().any(|r| r == "admin");
-    if id == inn.person_id {
-        if !aktiv {
+    if aktiv_endret && !aktiv {
+        if id == inn.person_id {
             return Err(Feil::bad("Du kan ikke deaktivere deg selv"));
         }
-        if var_admin && !er_admin {
-            return Err(Feil::bad("Du kan ikke ta fra deg selv rollen admin"));
-        }
-    }
-    if aktiv0 && var_admin && firma_navn == FIRMA && (!aktiv || !er_admin) {
-        let andre: i64 = sqlx::query_scalar(
-            "select count(*) from person p join firma f on f.id = p.firma_id \
-             join person_rolle r on r.person_id = p.id and r.rolle = 'admin' \
-             where p.aktiv and f.aktiv and f.navn = $1 and p.id <> $2",
+        let er_super: bool = sqlx::query_scalar(
+            "select exists (select 1 from gjeldende_rettighet where person_id = $1 and rettighet = 'kontakter:alt')",
         )
-        .bind(FIRMA)
         .bind(id)
         .fetch_one(&mut *tx)
         .await?;
-        if andre == 0 {
-            return Err(Feil::bad("Den siste aktive admin i KODE15 AS kan ikke fjernes"));
+        if er_super && tilgang::andre_super_admin(&mut tx, None, Some(id)).await? == 0 {
+            return Err(Feil::bad("Den siste super admin kan ikke deaktiveres"));
         }
     }
 
@@ -411,51 +407,112 @@ pub async fn endre(
         .bind(&mobil)
         .bind(&epost)
         .bind(aktiv)
-        .bind(mobil_bekreftet_nullstilles)
-        .bind(epost_bekreftet_nullstilles)
+        .bind(felter.contains(&"mobil"))
+        .bind(felter.contains(&"epost"))
         .execute(&mut *tx)
         .await?;
-        if roller != roller0 {
-            sqlx::query("delete from person_rolle where person_id = $1")
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
-            sqlx::query("insert into person_rolle (person_id, rolle) select $1, unnest($2::text[])")
-                .bind(id)
-                .bind(&roller)
-                .execute(&mut *tx)
-                .await?;
-        }
+        let firma: Option<i64> = sqlx::query_scalar(
+            "select min(firma_id) from tilknytning where person_id = $1 having count(*) = 1",
+        )
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .flatten();
         let gjelder = format!("person:{id}");
         if !felter.is_empty() {
-            hendelse::skriv(
-                &mut *tx,
-                Some(inn.person_id),
-                "person.endret",
-                Some(&gjelder),
-                Some(json!({ "felter": felter })),
-            )
-            .await?;
+            hendelse::skriv(&mut *tx, Some(inn.person_id), "person.endret", Some(&gjelder), firma,
+                Some(json!({ "felter": felter }))).await?;
         }
         if aktiv_endret {
             if !aktiv {
-                avslutt_adgang(&mut tx, id).await?;
+                tildeling::avslutt_alle(&mut tx, id).await?;
             }
-            hendelse::skriv(
-                &mut *tx,
-                Some(inn.person_id),
-                if aktiv { "person.aktivert" } else { "person.deaktivert" },
-                Some(&gjelder),
-                None,
-            )
-            .await?;
+            hendelse::skriv(&mut *tx, Some(inn.person_id),
+                if aktiv { "person.aktivert" } else { "person.deaktivert" }, Some(&gjelder), firma, None).await?;
         }
     }
-    let svar = kort(&mut tx, id).await?;
+    let svar = kort(&mut tx, &inn, id).await?;
     tx.commit().await?;
-    // Nøkkel får beskjed ved endret rolle, mobil eller aktiv, ikke ved navn og e-post.
-    if felter.contains(&"roller") || felter.contains(&"mobil") || aktiv_endret {
-        t.meld_endret(id);
+    // Nøkkel får beskjed ved endret mobil, e-post eller aktiv, ikke ved navn.
+    if felter.contains(&"mobil") || felter.contains(&"epost") || aktiv_endret {
+        t.meld_endret(id, Some(inn.person_id)).await;
     }
+    Ok(Json(svar))
+}
+
+/// `POST api/personer/{id}/firmaer` med `firma_id`: personen hører også til
+/// firmaet.
+pub async fn legg_til_firma(
+    State(t): State<Tilstand>,
+    Extension(inn): Extension<Innlogget>,
+    Path(id): Path<String>,
+    kropp: Bytes,
+) -> Result<Json<Value>, Feil> {
+    let id = id_fra(&id)?;
+    let o = objekt(&kropp)?;
+    let firma = valgfri_id(&o, "firma_id", "Velg firma")?.ok_or_else(|| Feil::bad("Velg firma"))?;
+    inn.krev_firma(firma)?;
+    let mut tx = t.db.begin().await?;
+    let aktiv: Option<bool> = sqlx::query_scalar("select aktiv from person where id = $1")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if aktiv.is_none() {
+        return Err(Feil::ikke_funnet());
+    }
+    aktivt_firma(&mut tx, firma).await?;
+    knytt(&mut tx, &inn, id, firma).await?;
+    let svar = kort(&mut tx, &inn, id).await?;
+    tx.commit().await?;
+    Ok(Json(svar))
+}
+
+/// `POST api/personer/{id}/firmaer/{firma_id}/fjern`: personen hører ikke
+/// lenger til firmaet. Rollene der avsluttes. Personen må ha minst ett firma.
+pub async fn fjern_firma(
+    State(t): State<Tilstand>,
+    Extension(inn): Extension<Innlogget>,
+    Path((id, firma)): Path<(String, String)>,
+) -> Result<Json<Value>, Feil> {
+    let id = id_fra(&id)?;
+    let firma = id_fra(&firma)?;
+    inn.krev_firma(firma)?;
+    let mut tx = t.db.begin().await?;
+    let antall: i64 = sqlx::query_scalar("select count(*) from tilknytning where person_id = $1")
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if antall <= 1 {
+        return Err(Feil::bad("Personen må høre til minst ett firma. Deaktiver personen i stedet."));
+    }
+    if id == inn.person_id {
+        return Err(Feil::bad("Du kan ikke fjerne deg selv fra et firma"));
+    }
+    let fjernet = sqlx::query("delete from tilknytning where person_id = $1 and firma_id = $2")
+        .bind(id)
+        .bind(firma)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    if fjernet == 0 {
+        return Err(Feil::ikke_funnet());
+    }
+    sqlx::query(
+        "update tildeling set gyldig_til = now() where person_id = $1 and firma_id = $2 \
+         and (gyldig_til is null or gyldig_til > now())",
+    )
+    .bind(id)
+    .bind(firma)
+    .execute(&mut *tx)
+    .await?;
+    hendelse::skriv(&mut *tx, Some(inn.person_id), "tilknytning.fjernet", Some(&format!("person:{id}")),
+        Some(firma), Some(json!({ "firma_id": firma }))).await?;
+    let svar = if inn.super_admin || tilgang::krev_se_person(&mut tx, &inn, id).await.is_ok() {
+        kort(&mut tx, &inn, id).await?
+    } else {
+        json!({ "id": id, "fjernet": true })
+    };
+    tx.commit().await?;
+    t.meld_endret(id, Some(inn.person_id)).await;
     Ok(Json(svar))
 }

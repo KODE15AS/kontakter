@@ -1,11 +1,12 @@
-//! Kommandolinjen: `tjeneste skjema` (lesende).
+//! Kommandolinjen: `tjeneste superadmin` og `tjeneste skjema` (lesende).
 
 use std::process::ExitCode;
 
 use crate::{db, hendelse, innlogging::FIRMA, konfig::Konfig, normaliser};
 
-/// `tjeneste admin "<navn>" <mobil>`: første admin i KODE15 AS. Lager firmaet
-/// hvis det mangler. Utskriften har ID-ene, aldri nummeret.
+/// `tjeneste superadmin "<navn>" <mobil>`: super admin i KODE15 AS. Lager
+/// firmaet hvis det mangler. Finnes nummeret i et annet firma, hører
+/// personen etterpå til begge. Utskriften har ID-ene, aldri nummeret.
 pub async fn admin(navn: &str, mobil: &str) -> ExitCode {
     let navn = navn.trim();
     if navn.is_empty() {
@@ -39,7 +40,7 @@ pub async fn admin(navn: &str, mobil: &str) -> ExitCode {
     }
     match lag_admin(&pool, navn, &mobil).await {
         Ok(Ok((person, firma))) => {
-            println!("Admin opprettet: person {person} i firma {firma} ({FIRMA}).");
+            println!("Super admin: person {person} i firma {firma} ({FIRMA}).");
             ExitCode::SUCCESS
         }
         Ok(Err(melding)) => {
@@ -53,7 +54,7 @@ pub async fn admin(navn: &str, mobil: &str) -> ExitCode {
     }
 }
 
-/// Gir (person, firma), eller en melding når nummeret hører til et annet firma.
+/// Gir (person, firma), eller en melding når noe mangler.
 pub async fn lag_admin(
     pool: &sqlx::PgPool,
     navn: &str,
@@ -76,7 +77,7 @@ pub async fn lag_admin(
                 .bind(FIRMA)
                 .fetch_one(&mut *tx)
                 .await?;
-            hendelse::skriv(&mut *tx, None, "firma.opprettet", Some(&format!("firma:{id}")), None).await?;
+            hendelse::skriv(&mut *tx, None, "firma.opprettet", Some(&format!("firma:{id}")), Some(id), None).await?;
             id
         }
     };
@@ -84,18 +85,27 @@ pub async fn lag_admin(
         .bind(firma)
         .execute(&mut *tx)
         .await?;
+    sqlx::query(
+        "insert into gruppe_firma (gruppe_id, firma_id) select id, $1 from gruppe where slug = 'kode15' \
+         on conflict do nothing",
+    )
+    .bind(firma)
+    .execute(&mut *tx)
+    .await?;
 
-    let funnet: Option<(i64, i64)> = sqlx::query_as("select id, firma_id from person where mobil = $1")
+    let rolle: Option<i64> = sqlx::query_scalar("select id from rolle where slug = 'super-admin'")
+        .fetch_optional(&mut *tx)
+        .await?;
+    let Some(rolle) = rolle else {
+        return Ok(Err("Rollen super-admin finnes ikke. Er migreringene kjørt?".into()));
+    };
+
+    let funnet: Option<i64> = sqlx::query_scalar("select id from person where mobil = $1")
         .bind(mobil)
         .fetch_optional(&mut *tx)
         .await?;
     let person = match funnet {
-        Some((_, f)) if f != firma => {
-            return Ok(Err(format!(
-                "Mobilnummeret er alt registrert på en person i et annet firma enn {FIRMA}."
-            )));
-        }
-        Some((id, _)) => {
+        Some(id) => {
             sqlx::query("update person set aktiv = true, endret = now() where id = $1")
                 .bind(id)
                 .execute(&mut *tx)
@@ -103,23 +113,34 @@ pub async fn lag_admin(
             id
         }
         None => {
-            sqlx::query_scalar("insert into person (navn, firma_id, mobil) values ($1, $2, $3) returning id")
+            sqlx::query_scalar("insert into person (navn, mobil) values ($1, $2) returning id")
                 .bind(navn)
-                .bind(firma)
                 .bind(mobil)
                 .fetch_one(&mut *tx)
                 .await?
         }
     };
-    sqlx::query("insert into person_rolle (person_id, rolle) values ($1, 'admin') on conflict do nothing")
+    sqlx::query("insert into tilknytning (person_id, firma_id) values ($1, $2) on conflict do nothing")
         .bind(person)
+        .bind(firma)
         .execute(&mut *tx)
         .await?;
+    sqlx::query(
+        "insert into tildeling (person_id, firma_id, rolle_id) select $1, $2, $3 \
+         where not exists (select 1 from tildeling where person_id = $1 and firma_id = $2 and rolle_id = $3 \
+                           and (gyldig_til is null or gyldig_til > now()))",
+    )
+    .bind(person)
+    .bind(firma)
+    .bind(rolle)
+    .execute(&mut *tx)
+    .await?;
     hendelse::skriv(
         &mut *tx,
         None,
         "admin.opprettet",
         Some(&format!("person:{person}")),
+        Some(firma),
         Some(serde_json::json!({"firma": firma})),
     )
     .await?;
@@ -127,13 +148,21 @@ pub async fn lag_admin(
     Ok(Ok((person, firma)))
 }
 
-const TABELLER: [&str; 9] = [
+pub const TABELLER: [&str; 17] = [
     "firma",
     "person",
-    "person_rolle",
-    "adgangsgruppe",
-    "person_adgang",
+    "tilknytning",
+    "rettighet",
+    "rolle",
+    "rolle_rettighet",
+    "gruppe",
+    "gruppe_firma",
+    "gruppe_drengr",
+    "gruppe_rolle",
+    "tildeling",
     "invitasjon",
+    "utgaende",
+    "varsel",
     "hendelse",
     "engangskode",
     "sesjon",

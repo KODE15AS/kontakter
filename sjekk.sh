@@ -91,11 +91,11 @@ statisk() {
   if ! awk '/^## /{inn = ($0 ~ /^## Backup/)} inn && /postgres/{ok=1} END{exit ok?0:1}' "$readme" 2>/dev/null; then
     echo "README.md: mangler «## Backup» som nevner Drengen postgres."; feil=1
   fi
-  # .env.example: alle ni variablene.
+  # .env.example: alle elleve variablene.
   local antall
-  antall=$(grep -cE '^(DATABASE_URL|BASE_URL|COOKIE_SECURE|GATEWAYAPI_TOKEN|SMS_SENDER|SMS_AKTIV|TJENESTE_TOKEN|NOKKEL_URL|NOKKEL_TOKEN)=' "$env_eks" 2>/dev/null)
-  if [ "${antall:-0}" != "9" ]; then
-    echo ".env.example: har ${antall:-0} av de 9 variablene (DATABASE_URL, BASE_URL, COOKIE_SECURE, GATEWAYAPI_TOKEN, SMS_SENDER, SMS_AKTIV, TJENESTE_TOKEN, NOKKEL_URL, NOKKEL_TOKEN)."; feil=1
+  antall=$(grep -cE '^(DATABASE_URL|BASE_URL|COOKIE_SECURE|GATEWAYAPI_TOKEN|SMS_SENDER|SMS_AKTIV|TJENESTE_TOKEN|NOKKEL_URL|NOKKEL_TOKEN|REGNSKAPSSJEF_URL|REGNSKAPSSJEF_TOKEN)=' "$env_eks" 2>/dev/null)
+  if [ "${antall:-0}" != "11" ]; then
+    echo ".env.example: har ${antall:-0} av de 11 variablene (DATABASE_URL, BASE_URL, COOKIE_SECURE, GATEWAYAPI_TOKEN, SMS_SENDER, SMS_AKTIV, TJENESTE_TOKEN, NOKKEL_URL, NOKKEL_TOKEN, REGNSKAPSSJEF_URL, REGNSKAPSSJEF_TOKEN)."; feil=1
   fi
   # Fila med pekere.
   if [ ! -f "$pekere" ]; then

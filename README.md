@@ -17,10 +17,29 @@ tjenester. Andre tjenester leser registeret gjennom et API.
 
 ## Hva dette er
 
-En Drengr: ett repo, én container (`kontakter`). En admin under KODE15 AS
-logger inn med kode på SMS, legger inn firmaer og personer, gir roller og
-adgang med sluttid, og sender en nøkkelinvitasjon gjennom Drengen Nøkkel.
-Andre tjenester leser registeret gjennom et API med token.
+En Drengr: ett repo, én container (`kontakter`). Super admin (KODE15) og
+firma-admin (sitt eget firma) logger inn med kode på SMS. De legger inn
+firmaer og personer, gir roller med sluttid, og sender nøkkelinvitasjoner
+gjennom Drengen Nøkkel. Andre tjenester melder inn sine rettigheter og
+spør registeret gjennom et API med token. Kontaktene synkes med Fiken
+gjennom Regnskapssjefen.
+
+Tilgangen har fire lag:
+
+- **Rettighet:** det en Drengr melder inn, for eksempel `nokkel:port`.
+  Kontakter har to faste: `kontakter:alt` (super admin) og
+  `kontakter:eget-firma` (firma-admin).
+- **Rolle:** en samling rettigheter med navn, for eksempel «Gjest». En rolle
+  kan kreve sluttid, og kan være merket «Fiken» (kunde eller leverandør).
+- **Gruppe:** hvilke roller firmaene i gruppen kan gi, og fra hvilke Drengr.
+- **Tildeling:** en person får en rolle i ett firma, med eller uten sluttid.
+
+En person kan høre til flere firmaer. Mobil og e-post er unike. Finnes de
+alt i et annet firma, spør flaten om personen skal høre til begge.
+
+Flaten har startsiden «I dag», «Gi adgang» fra alle sider, personkort og
+firmakort i et sidepanel, søk som filtrerer mens man skriver, Ctrl+K,
+statusmerker i signalfargene og kvittering med «Angre».
 
 - Backend: Rust (axum, sqlx, reqwest). Flaten: Svelte 5 og TypeScript i
   `frontend/`, bygget med Vite og lagt inn i programmet.
@@ -41,8 +60,9 @@ Den rører aldri `postgres`.
 
 ## Prøveutgaven
 
-Et eget Compose-prosjekt (`kontakter-prove`) med egen database og
-liksom-Nøkkel. Den bruker ikke `.env` og når ikke den ekte databasen.
+Et eget Compose-prosjekt (`kontakter-prove`) med egen database,
+liksom-Nøkkel og liksom-Regnskapssjef (med noen eksempelkontakter fra
+Fiken). Den bruker ikke `.env` og når ikke den ekte databasen.
 
 ```sh
 bash prove.sh opp               # bygg og start
@@ -54,14 +74,16 @@ bash prove.sh ned               # fjern alt
 
 Tjenesten går på `127.0.0.1:8001`, og liksom-Nøkkel på `127.0.0.1:8190`.
 
-## Første admin
+## Første super admin
 
 ```sh
-docker exec kontakter tjeneste admin "<navn>" <mobil>
+docker exec kontakter tjeneste superadmin "<navn>" <mobil>
 ```
 
 Kommandoen lager firmaet KODE15 AS hvis det mangler, og personen med rollen
-`admin`. Bare aktive admin under KODE15 AS får kode på SMS.
+«Super admin» der (`tjeneste admin` virker også). Kode på SMS får bare
+aktive personer med en rolle som gir `kontakter:alt` eller
+`kontakter:eget-firma`.
 
 ## Konfigurasjon (`.env`)
 
@@ -92,11 +114,17 @@ roter i Bitvordr, lever, og start containeren på nytt.
 | `TJENESTE_TOKEN` | token for `api/tjeneste/…` (fra fil, se over; tomt = API-et svarer 503) |
 | `NOKKEL_URL` | adressen til Nøkkel (tomt = ikke koblet) |
 | `NOKKEL_TOKEN` | token mot Nøkkel (tomt = ikke koblet) |
+| `REGNSKAPSSJEF_URL` | adressen til Regnskapssjefen (tomt = ingen synk med Fiken) |
+| `REGNSKAPSSJEF_TOKEN` | token mot Regnskapssjefen (fra fil, `REGNSKAPSSJEF_TOKEN_FIL`; tomt = ingen synk) |
+
+Kontraktene mot Regnskapssjefen og Nøkkel står i
+`handover/2026-12-12-pekere-etappe-2.md`.
 
 ## API for tjenester
 
 Alle kall har `Authorization: Bearer {TJENESTE_TOKEN}`. Uten token
-svarer API-et 503, mangler eller feil token gir 401.
+svarer API-et 503, mangler eller feil token gir 401. Kallene trenger ikke
+`X-Kontakter`.
 
 `api/tjeneste/*` nås bare innenfra: fra `drengr-nett` (`kontakter:8000`) eller
 fra verten (`127.0.0.1:8000`). Gatewayen gir 404 på `api/tjeneste/*` utenfra,
@@ -104,14 +132,15 @@ også på `kontakter.kode15.app`.
 
 | Kall | Svar |
 |---|---|
-| `GET api/tjeneste/personer` | `{"hentet": "…", "personer": [person, …]}`, også inaktive |
-| `GET api/tjeneste/personer/{id}` | `{"hentet": "…", "person": person}` |
-| `GET api/tjeneste/adgangsgrupper` | `{"adgangsgrupper": [{"slug", "navn"}]}` |
+| `PUT api/tjeneste/rettigheter/{drengr}` | Drengen melder inn `[{"slug", "navn"}]`. Det som ikke er med, blir inaktivt. Svar: `{"rettigheter": [{"slug", "navn", "aktiv"}]}` |
+| `GET api/tjeneste/sjekk?person={id}&rettighet={drengr}:{slug}` | `{"tillatt": true, "gyldig_til": "…"}` (null = uten sluttid) |
+| `GET api/tjeneste/rettigheter/{drengr}` | `{"hentet": "…", "personer": [{"id", "navn", "mobil", "epost", "rettigheter": [{"rettighet", "gyldig_til"}]}]}` |
+| `GET api/tjeneste/personer/{id}` | `{"hentet": "…", "person": {"id", "navn", "mobil", "epost", "aktiv", "firmaer": [{"id", "navn", "roller": [{"slug", "navn", "gyldig_til"}]}], "endret"}}` |
 | `GET healthz` | uten token: at tjenesten lever |
 
-En person har `id`, `navn`, `mobil`, `epost`, `aktiv`, `roller`, `firma`,
-`adgang` (`gruppe`, `gyldig_til`, null = uten sluttid) og `endret`. Utløpt
-adgang er ikke med. Feil er JSON `{"feil": "…"}`.
+Bare roller og rettigheter som gjelder nå, er med. En rettighet gjelder når
+tildelingen ikke er utløpt, personen og firmaet er aktive, og Drengen
+fortsatt melder den inn. Tider er UTC. Feil er JSON `{"feil": "…"}`.
 
 ## Backup
 

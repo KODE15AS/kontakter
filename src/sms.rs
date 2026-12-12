@@ -46,12 +46,21 @@ impl Sms {
 
     /// Sender engangskoden. Feil logges med person-ID, aldri med nummeret.
     pub async fn send_kode(&self, person_id: i64, mobil: &str, kode: &str) {
+        if let Sms::Logg = self {
+            tracing::info!("SMS_AKTIV=false, ingen SMS sendt. Engangskode for person {person_id}: {kode}");
+            return;
+        }
         let tekst = format!("Koden din til Kontakter er {kode}. Den gjelder i 10 minutter.");
+        self.send_tekst(person_id, mobil, &tekst).await;
+    }
+
+    /// Sender en tekst uten lenke. Med `SMS_AKTIV=false` logges bare at en
+    /// SMS ville gått til personen, uten teksten.
+    pub async fn send_tekst(&self, person_id: i64, mobil: &str, tekst: &str) {
+        let tekst = tekst.to_string();
         match self {
             Sms::Logg => {
-                tracing::info!(
-                    "SMS_AKTIV=false, ingen SMS sendt. Engangskode for person {person_id}: {kode}"
-                );
+                tracing::info!("SMS_AKTIV=false, ingen SMS sendt. Varsel til person {person_id}.");
             }
             Sms::Av => {}
             Sms::Fang(v) => v.lock().unwrap().push((mobil.to_string(), tekst)),
@@ -83,11 +92,11 @@ impl Sms {
                 match svar {
                     Ok(s) if s.status().is_success() => {}
                     Ok(s) => tracing::warn!(
-                        "GatewayAPI svarte HTTP {} for kode til person {person_id}.",
+                        "GatewayAPI svarte HTTP {} for SMS til person {person_id}.",
                         s.status().as_u16()
                     ),
                     Err(_) => tracing::warn!(
-                        "Kunne ikke nå GatewayAPI for kode til person {person_id}."
+                        "Kunne ikke nå GatewayAPI for SMS til person {person_id}."
                     ),
                 }
             }

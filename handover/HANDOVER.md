@@ -93,6 +93,56 @@ oppfylt. Resten venter på Nøkkel og på normen «innlogging».
       09.12.2026 ble også vist; er en av dem `kontakter/gatewayapi`, byttes
       den på samme måte.
 
+## Etappe 2 (12.12.2026)
+
+Planen er `docs/planer-fremover/2026-12-12-kontakter-etappe-2.md`, og
+spesifikasjonen er Rev 2. Etappe 2 er en start: nye tjenester for
+leietagerne kobles på ved at de melder inn rettighetene sine, uten nye
+tabeller i Kontakter.
+
+Levert og prøvd i kode, sjekk og prøveutgave (12.12.2026), ikke i drift:
+
+- [x] Skjema og overføring fra etappe 1 (`migrations/0003_etappe_2.sql`):
+      admin i KODE15 AS blir super admin, andre admin blir firma-admin,
+      adgangsgruppene blir rettigheter `nokkel:<slug>`, og adgang blir
+      tildelinger. Prøvd uten tap av data.
+- [x] Tilgang i fire lag: rettighet, rolle, gruppe og tildeling. Super
+      admin ser alt; firma-admin ser og endrer bare sine firmaer, og kan
+      ikke gi en rettighet hen ikke har selv.
+- [x] Personer i flere firmaer, med spørsmål (409) når mobilen eller
+      e-posten finnes i et annet firma.
+- [x] Tildelinger: gi, endre sluttid (tidligere eller senere), avslutt, og
+      angre de første to minuttene.
+- [x] Tilgangsstyring for super admin: roller, grupper og rettigheter.
+- [x] Tjeneste-API: rettigheter meldes inn, `sjekk`, rettigheter per
+      Drengr og personen.
+- [x] Nøkkel: invitasjon med kanal, og `endret` i kø med nye forsøk og
+      varsel (SMS og Varsler) etter 15 minutter.
+- [x] Synk med Fiken gjennom Regnskapssjefen, prøvd mot
+      liksom-Regnskapssjef.
+- [x] Flaten etter Rev 2 kapittel 7: «I dag», «Gi adgang», sidepanel,
+      søk i nettleseren, Ctrl+K, statusmerker (signalfargene), «Angre»,
+      brødsmuler og Varsler.
+- [x] Prøvene: 67 i Rust, 31 i vitest og 15 i Playwright (14 scenarioer).
+
+Står igjen til brukeren:
+
+- [ ] Se over prøveutgaven (`bash prove.sh opp`, http://127.0.0.1:8001)
+      og bildene i `prove-bilder/`.
+- [ ] Ja til å bygge i drift med `bygg`. Migreringen 0003 kjører da mot
+      databasen `kontakter` og overfører dataene fra etappe 1. Sjekk at
+      natt-backupen i Drengen `postgres` er fersk først.
+- [ ] Pekerne i `2026-12-12-pekere-etappe-2.md` til `regnskapssjef` og
+      `nokkel`.
+- [ ] `REGNSKAPSSJEF_URL` i `.env` og tokenet i Bitvordr
+      (`kontakter/regnskapssjef`), når Regnskapssjefen har kontrakten.
+- [ ] Planen for etappe 2 slettes av brukeren i Ravnkodr når den er tatt i
+      bruk.
+
+Ikke i etappe 2: felles innlogging gjennom Nøkkel (SMS-koden er åpnet for
+firma-admin til da), sending av e-post (kanalen lagres og sendes til
+Nøkkel), lagrede visninger og redigering i tabellceller.
+
 ## Grenser
 
 - Kontakter er bare bruker av databasen sin. Containeren `postgres`, nettet
@@ -102,9 +152,11 @@ oppfylt. Resten venter på Nøkkel og på normen «innlogging».
 - `.env` og `secrets/` er ikke i Git. Filene i `secrets/` leses aldri ut,
   og `DATABASE_URL` skrives aldri ut.
 - Loggen og Git har bare ID-er. Prøvedata er oppdiktet.
-- Kontakter varsler ikke når en adgang løper ut: den som leser registeret,
+- Kontakter varsler ikke når en rolle løper ut: den som leser registeret,
   får sluttiden og håndhever den selv.
-- Nøkkelinvitasjonen prøves ikke på nytt i bakgrunnen.
+- Nøkkelinvitasjonen prøves ikke på nytt i bakgrunnen. Det gjør `endret`.
+- Kontakter sletter aldri noe fra Fiken. En koblet kontakt som er borte fra
+  Fiken, gir et varsel.
 
 ## Ikke i etappe 1
 

@@ -22,6 +22,33 @@ pub fn slug_gyldig(s: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
+/// Kortnavn fra et navn: «Leverandør på kontor 3» gir «leverandor-pa-kontor-3».
+pub fn slug_fra(navn: &str) -> String {
+    let mut ut = String::new();
+    for c in navn.to_lowercase().chars() {
+        let erstatning = match c {
+            'æ' => "ae",
+            'ø' => "o",
+            'å' => "a",
+            'é' | 'è' => "e",
+            c if c.is_ascii_lowercase() || c.is_ascii_digit() => {
+                ut.push(c);
+                continue;
+            }
+            _ => "-",
+        };
+        ut.push_str(erstatning);
+    }
+    let mut renset = String::new();
+    for del in ut.split('-').filter(|d| !d.is_empty()) {
+        if !renset.is_empty() {
+            renset.push('-');
+        }
+        renset.push_str(del);
+    }
+    renset
+}
+
 /// Et valgfritt tekstfelt i JSON. `None` = feltet er ikke med. `Some(None)` =
 /// null eller tom tekst (fjernes). `Some(Some(s))` = trimmet tekst.
 pub fn valgfri_tekst(o: &Map<String, Value>, felt: &str) -> Result<Option<Option<String>>, Feil> {

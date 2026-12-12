@@ -1,0 +1,169 @@
+//! Firma-admin, grupper, roller og rettigheter: reglene håndheves i serveren.
+
+mod felles;
+
+use felles::*;
+use serde_json::json;
+
+/// Leietager AS i gruppen Leietagere, med firma-admin Lise og gjesten Gunn.
+/// Et annet firma, Nabo AS, med Nils.
+struct L {
+    o: O,
+    lise: O,
+    firma: i64,
+    nabo: i64,
+    gunn: i64,
+    nils: i64,
+}
+
+async fn leietager() -> L {
+    let o = oppsett().await;
+    let firma = o.firma("Leietager AS", Some("911111111")).await;
+    let nabo = o.firma("Nabo AS", None).await;
+    let g = o.gruppe("leietagere").await;
+    o.put(&format!("/api/firmaer/{firma}"), json!({"grupper": [g]})).await;
+    let lise_id = o.person("Lise", "40000050", firma).await;
+    o.gi(lise_id, firma, "firma-admin", "uten").await;
+    let gunn = o.person("Gunn", "40000051", firma).await;
+    let nils = o.person("Nils", "40000052", nabo).await;
+    let lise = o.som(lise_id).await;
+    L { o, lise, firma, nabo, gunn, nils }
+}
+
+#[tokio::test]
+async fn firma_admin_ser_bare_sitt_firma() {
+    let l = leietager().await;
+    let meg = l.lise.get("/api/meg").await.1;
+    assert_eq!(meg["super_admin"], false);
+    assert_eq!(meg["firmaer"][0]["navn"], "Leietager AS");
+
+    let firmaer = l.lise.get("/api/firmaer").await.1;
+    assert_eq!(firmaer.as_array().unwrap().len(), 1);
+    let personer = l.lise.get("/api/personer").await.1;
+    let navn: Vec<&str> = personer.as_array().unwrap().iter().map(|p| p["navn"].as_str().unwrap()).collect();
+    assert_eq!(navn, vec!["Gunn", "Lise"]);
+
+    assert_eq!(l.lise.get(&format!("/api/personer/{}", l.nils)).await.0, 404);
+    assert_eq!(l.lise.get(&format!("/api/firmaer/{}", l.nabo)).await.0, 404);
+    assert_eq!(l.lise.get("/api/roller").await.0, 403);
+    assert_eq!(l.lise.get("/api/grupper").await.0, 403);
+    assert_eq!(l.lise.post("/api/firmaer", json!({"navn": "Nytt"})).await.0, 403);
+    assert_eq!(l.lise.put(&format!("/api/firmaer/{}", l.firma), json!({"navn": "X"})).await.0, 403);
+}
+
+#[tokio::test]
+async fn firma_admin_gir_bare_roller_fra_gruppen_og_bare_rettigheter_den_har() {
+    let l = leietager().await;
+    let kan: Vec<String> = l.lise.get(&format!("/api/firmaer/{}/roller", l.firma)).await.1
+        .as_array().unwrap().iter().map(|r| r["slug"].as_str().unwrap().to_string()).collect();
+    // Gruppen har gjest, ansatt og firma-admin. Ingen av dem krever en rettighet Lise mangler.
+    assert_eq!(kan, vec!["ansatt", "firma-admin", "gjest"]);
+
+    let r = l.lise.post("/api/tildelinger", json!({"person_id": l.gunn, "firma_id": l.firma,
+        "rolle_id": l.o.rolle("gjest").await, "valg": "dag"})).await;
+    assert_eq!(r.0, 200, "{:?}", r.1);
+    feil(&l.lise.post("/api/tildelinger", json!({"person_id": l.gunn, "firma_id": l.firma,
+        "rolle_id": l.o.rolle("leietager").await, "valg": "uten"})).await, 403,
+        "Du kan ikke gi denne rollen i dette firmaet");
+    feil(&l.lise.post("/api/tildelinger", json!({"person_id": l.nils, "firma_id": l.nabo,
+        "rolle_id": l.o.rolle("gjest").await, "valg": "1t"})).await, 403, "Du forvalter ikke dette firmaet");
+
+    // Super admin lager rollen «Gjest med port» med nokkel:port og legger den i gruppen.
+    sqlx::query("insert into rettighet (slug, drengr, navn) values ('nokkel:port', 'nokkel', 'Porten')")
+        .execute(&l.o.pool).await.unwrap();
+    let r = l.o.post("/api/roller", json!({"navn": "Gjest med port", "krever_sluttid": true,
+        "rettigheter": ["nokkel:port"]})).await;
+    assert_eq!(r.0, 200, "{:?}", r.1);
+    assert_eq!(r.1["slug"], "gjest-med-port");
+    let port = r.1["id"].as_i64().unwrap();
+    let g = l.o.gruppe("leietagere").await;
+    let roller: Vec<i64> = vec![l.o.rolle("gjest").await, l.o.rolle("ansatt").await, l.o.rolle("firma-admin").await, port];
+    assert_eq!(l.o.put(&format!("/api/grupper/{g}"), json!({"roller": roller})).await.0, 200);
+
+    // Lise har ikke nokkel:port selv, så hun kan ikke gi den.
+    let gi_port = json!({"person_id": l.gunn, "firma_id": l.firma, "rolle_id": port, "valg": "1t"});
+    feil(&l.lise.post("/api/tildelinger", gi_port.clone()).await, 403, "Du kan ikke gi denne rollen i dette firmaet");
+    // Når hun får porten selv, kan hun gi den.
+    let lise_id = l.lise.admin_id;
+    l.o.gi(lise_id, l.firma, "gjest-med-port", "mnd").await;
+    let lise = l.o.som(lise_id).await;
+    assert_eq!(lise.post("/api/tildelinger", gi_port).await.0, 200);
+
+    // Uten nokkel blant gruppens Drengr kan rollen ikke gis i gruppen.
+    l.o.put(&format!("/api/grupper/{g}"), json!({"drengr": ["kontakter"]})).await;
+    let kan: Vec<String> = lise.get(&format!("/api/firmaer/{}/roller", l.firma)).await.1
+        .as_array().unwrap().iter().map(|r| r["slug"].as_str().unwrap().to_string()).collect();
+    assert!(!kan.contains(&"gjest-med-port".to_string()));
+}
+
+#[tokio::test]
+async fn firma_admin_kan_lage_personer_i_eget_firma_men_ikke_nye_firmaer() {
+    let l = leietager().await;
+    let r = l.lise.post("/api/personer", json!({"navn": "Ny", "mobil": "40000060", "firma_id": l.firma})).await;
+    assert_eq!(r.0, 200, "{:?}", r.1);
+    assert_eq!(l.lise.post("/api/personer", json!({"navn": "Ny", "mobil": "40000061", "firma_id": l.nabo})).await.0, 403);
+    feil(&l.lise.post("/api/personer", json!({"navn": "Ny", "mobil": "40000062", "privatperson": true})).await, 403,
+        "Bare super admin kan lage nye firmaer");
+}
+
+#[tokio::test]
+async fn firma_admin_endrer_ikke_en_person_som_også_hører_til_et_annet_firma() {
+    let l = leietager().await;
+    // Nils hører også til Leietager AS.
+    l.o.post(&format!("/api/personer/{}/firmaer", l.nils), json!({"firma_id": l.firma})).await;
+    let r = l.lise.get(&format!("/api/personer/{}", l.nils)).await;
+    assert_eq!(r.0, 200);
+    assert_eq!(r.1["kan_endre"], false);
+    assert_eq!(r.1["firmaer"].as_array().unwrap().len(), 1, "Lise ser bare sitt firma");
+    feil(&l.lise.put(&format!("/api/personer/{}", l.nils), json!({"navn": "X"})).await, 403,
+        "Personen hører også til et annet firma. Be KODE15 om endringen.");
+    assert_eq!(l.lise.put(&format!("/api/personer/{}", l.gunn), json!({"navn": "Gunn H"})).await.0, 200);
+}
+
+#[tokio::test]
+async fn firma_admin_ser_bare_loggen_og_varslene_for_sitt_firma() {
+    let l = leietager().await;
+    l.o.gi(l.nils, l.nabo, "gjest", "1t").await;
+    l.lise.post("/api/tildelinger", json!({"person_id": l.gunn, "firma_id": l.firma,
+        "rolle_id": l.o.rolle("gjest").await, "valg": "1t"})).await;
+    let logg = l.lise.get("/api/logg").await.1;
+    assert!(logg.as_array().unwrap().iter().all(|h| h["firma_id"] == l.firma), "{logg}");
+    assert!(!logg.as_array().unwrap().is_empty());
+    let alle = l.o.get("/api/logg").await.1;
+    assert!(alle.as_array().unwrap().len() > logg.as_array().unwrap().len());
+
+    sqlx::query("insert into varsel (type, firma_id, tekst) values ('x', $1, 'Nabo'), ('x', $2, 'Eget')")
+        .bind(l.nabo).bind(l.firma).execute(&l.o.pool).await.unwrap();
+    let varsler = l.lise.get("/api/varsler").await.1;
+    assert_eq!(varsler.as_array().unwrap().len(), 1);
+    assert_eq!(varsler[0]["tekst"], "Eget");
+    let nabo_varsel: i64 = sqlx::query_scalar("select id from varsel where tekst = 'Nabo'")
+        .fetch_one(&l.o.pool).await.unwrap();
+    assert_eq!(l.lise.post(&format!("/api/varsler/{nabo_varsel}/lost"), json!({})).await.0, 404);
+    let eget = varsler[0]["id"].as_i64().unwrap();
+    assert_eq!(l.lise.post(&format!("/api/varsler/{eget}/lost"), json!({})).await.0, 200);
+    assert_eq!(l.lise.get("/api/varsler").await.1.as_array().unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn roller_og_grupper_valideres() {
+    let o = oppsett().await;
+    feil(&o.post("/api/roller", json!({"navn": "X", "rettigheter": ["finnes:ikke"]})).await, 400, "Ukjent rettighet");
+    feil(&o.post("/api/roller", json!({"navn": "X", "rettigheter": ["kontakter:alt"]})).await, 400,
+        "Bare rollen Super admin kan ha rettigheten kontakter:alt");
+    feil(&o.post("/api/roller", json!({"navn": "Gjest"})).await, 400, "Det finnes alt en rolle med dette kortnavnet");
+    let super_rolle = o.rolle("super-admin").await;
+    feil(&o.put(&format!("/api/roller/{super_rolle}"), json!({"rettigheter": []})).await, 400,
+        "Rettighetene i denne rollen kan ikke endres");
+    let g = o.gruppe("leietagere").await;
+    feil(&o.put(&format!("/api/grupper/{g}"), json!({"roller": [super_rolle]})).await, 400,
+        "Super admin kan bare gis i gruppen KODE15");
+
+    let r = o.post("/api/grupper", json!({"navn": "Studenter på Kontoret"})).await;
+    assert_eq!(r.0, 200, "{:?}", r.1);
+    assert_eq!(r.1["slug"], "studenter-pa-kontoret");
+    let grupper = o.get("/api/grupper").await.1;
+    assert!(grupper["drengr"].as_array().unwrap().contains(&json!("kontakter")));
+    let rettigheter = o.get("/api/rettigheter").await.1;
+    assert!(rettigheter.as_array().unwrap().iter().any(|r| r["slug"] == "kontakter:eget-firma"));
+}

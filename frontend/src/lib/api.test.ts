@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { api, ApiFeil } from './api'
+import { api, ApiFeil, melding } from './api'
 
 function svar(status: number, kropp: unknown): Response {
   return new Response(JSON.stringify(kropp), {
@@ -44,6 +44,17 @@ describe('api', () => {
     const lovnad = api.post('api/personer', {})
     await expect(lovnad).rejects.toBeInstanceOf(ApiFeil)
     await expect(lovnad).rejects.toMatchObject({ message: 'Personen må høre til et firma', status: 400 })
+  })
+
+  it('tar med hele svaret ved 409, så flaten kan spørre', async () => {
+    const finnes = { id: 4, navn: 'Kari', firmaer: ['A AS'] }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(svar(409, { feil: 'Mobilnummeret er alt registrert i et annet firma', finnes })))
+    const x = (await api.post('api/personer', {}).catch((e) => e)) as ApiFeil
+    expect(x).toBeInstanceOf(ApiFeil)
+    expect(x.status).toBe(409)
+    expect((x.data as { finnes: unknown }).finnes).toEqual(finnes)
+    expect(melding(x)).toBe('Mobilnummeret er alt registrert i et annet firma')
+    expect(melding(new Error('x'))).toBe('Noe gikk galt')
   })
 
   it('gir en lesbar melding når tjenesten ikke svarer', async () => {

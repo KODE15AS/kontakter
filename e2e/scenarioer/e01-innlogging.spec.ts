@@ -85,8 +85,12 @@ test('e01-innlogging', async ({ page }) => {
 
   await page.getByLabel('Kode fra SMS').fill(kode)
   await page.getByRole('button', { name: 'Logg inn' }).click()
-  await expect(page.getByRole('heading', { name: 'Personer' })).toBeVisible()
-  await expect(page.locator('.bruker')).toHaveText('Nettleser Admin')
+  // Startsiden «I dag» med menyen. Super admin ser tilgangsstyringen.
+  await expect(page.getByRole('heading', { name: /, Nettleser$/ })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Hovedmeny' }).getByRole('link', { name: 'Tilgangsstyring' })).toBeVisible()
+  await expect(page.locator('.bruker')).toHaveText('Nettleser Admin · super admin')
+  await page.waitForLoadState('networkidle')
+  expect(feil).toEqual([])
   await page.screenshot({ path: '/prove-bilder/e01-innlogging.png', fullPage: true })
 
   // Logg ut tar oss tilbake til innloggingen.

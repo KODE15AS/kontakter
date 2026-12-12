@@ -19,12 +19,21 @@ async fn main() -> ExitCode {
     match args.get(1).map(String::as_str) {
         None => tjener().await,
         Some("skjema") => admin_cli::skjema().await,
-        Some("admin") => {
+        Some("admin") | Some("superadmin") => {
             if args.len() != 4 {
-                eprintln!("Bruk: tjeneste admin \"<navn>\" <mobil>");
+                eprintln!("Bruk: tjeneste superadmin \"<navn>\" <mobil>");
                 return ExitCode::from(2);
             }
             admin_cli::admin(&args[2], &args[3]).await
+        }
+        Some("liksom-regnskapssjef") => {
+            // Bare for prøveutgaven.
+            let port = std::env::var("LIKSOM_PORT")
+                .ok()
+                .and_then(|p| p.parse().ok())
+                .unwrap_or(8106);
+            let token = std::env::var("REGNSKAPSSJEF_TOKEN").unwrap_or_default();
+            tjeneste::liksom_regnskapssjef::kjor(port, &token).await
         }
         Some("liksom-nokkel") => {
             // Bare for prøveutgaven: porten og tokenet kan settes fra miljøet.
@@ -88,10 +97,14 @@ async fn tjener() -> ExitCode {
     if let (Some(url), Some(token)) = (&konfig.nokkel_url, &konfig.nokkel_token) {
         tilstand.nokkel = Some(tjeneste::nokkel::Nokkel::ny(url, token));
     }
+    if let (Some(url), Some(token)) = (&konfig.regnskapssjef_url, &konfig.regnskapssjef_token) {
+        tilstand.fiken = Some(tjeneste::fiken::Regnskapssjef::ny(url, token));
+    }
     tilstand.tjeneste_token_hash = konfig
         .tjeneste_token
         .as_deref()
         .map(tjeneste::tjeneste_api::token_hash);
+    tjeneste::start_bakgrunn(tilstand.clone());
     let resultat = axum::serve(
         lytter,
         app(tilstand).into_make_service(),

@@ -3,12 +3,20 @@
 
 export class ApiFeil extends Error {
   status: number
+  /** Hele svaret, for eksempel `finnes` ved 409. */
+  data: unknown
 
-  constructor(melding: string, status: number) {
+  constructor(melding: string, status: number, data: unknown = null) {
     super(melding)
     this.name = 'ApiFeil'
     this.status = status
+    this.data = data
   }
+}
+
+/** Meldingen i en feil fra et kall, ellers en generell melding. */
+export function melding(x: unknown): string {
+  return x instanceof ApiFeil ? x.message : 'Noe gikk galt'
 }
 
 type Metode = 'GET' | 'POST' | 'PUT'
@@ -37,7 +45,7 @@ async function kall<T>(metode: Metode, sti: string, kropp?: unknown): Promise<T>
   if (!svar.ok) {
     const feil = (data as { feil?: unknown } | null)?.feil
     const melding = typeof feil === 'string' ? feil : `Noe gikk galt (${svar.status})`
-    throw new ApiFeil(melding, svar.status)
+    throw new ApiFeil(melding, svar.status, data)
   }
   return data as T
 }

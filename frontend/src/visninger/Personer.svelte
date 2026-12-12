@@ -1,71 +1,161 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
-  import { api, ApiFeil } from '../lib/api'
-  import { kl } from '../lib/tid'
-  import { ROLLER, type Person } from '../lib/typer'
+  import { api, melding } from '../lib/api'
+  import { app } from '../lib/app.svelte'
+  import { person_merke } from '../lib/status'
+  import { treff } from '../lib/sok'
+  import type { PersonRad } from '../lib/typer'
+  import Merke from '../komponenter/Merke.svelte'
 
-  let personer = $state<Person[]>([])
-  let q = $state('')
-  let rolle = $state('')
-  let inaktive = $state(false)
-  let utloper = $state(false)
+  let { valgt = null }: { valgt?: number | null } = $props()
+
+  type Utvalg = 'aktive' | 'i-dag' | 'uten-rolle' | 'deaktiverte' | 'alle'
+  const UTVALG: { u: Utvalg; tekst: string }[] = [
+    { u: 'aktive', tekst: 'Aktive' },
+    { u: 'i-dag', tekst: 'Utløper i dag' },
+    { u: 'uten-rolle', tekst: 'Uten rolle' },
+    { u: 'deaktiverte', tekst: 'Deaktiverte' },
+    { u: 'alle', tekst: 'Alle' },
+  ]
+
+  let personer = $state<PersonRad[]>([])
+  let lastet = $state(false)
   let feil = $state('')
+  let sok = $state('')
+  let utvalg = $state<Utvalg>('aktive')
+  let rolle = $state('')
+  let firma = $state('')
+  let felt: HTMLInputElement | undefined = $state()
 
-  async function last() {
-    feil = ''
-    const sp = new URLSearchParams()
-    if (q.trim()) sp.set('q', q.trim())
-    if (rolle) sp.set('rolle', rolle)
-    if (inaktive) sp.set('inaktive', '1')
-    if (utloper) sp.set('utloper_i_dag', '1')
-    try {
-      personer = await api.hent<Person[]>('api/personer?' + sp.toString())
-    } catch (x) {
-      feil = x instanceof ApiFeil ? x.message : 'Noe gikk galt'
+  const roller = $derived([...new Set(personer.flatMap((p) => p.roller))].sort((a, b) => a.localeCompare(b, 'nb')))
+  const firmaer = $derived(
+    [...new Map(personer.flatMap((p) => p.firmaer).map((f) => [f.id, f])).values()]
+      .filter((f) => !f.privat)
+      .sort((a, b) => a.navn.localeCompare(b.navn, 'nb')),
+  )
+
+  const vist = $derived(
+    personer.filter((p) => {
+      if (utvalg === 'aktive' && !p.aktiv) return false
+      if (utvalg === 'i-dag' && !(p.aktiv && p.utloper_i_dag)) return false
+      if (utvalg === 'uten-rolle' && !(p.aktiv && p.roller.length === 0)) return false
+      if (utvalg === 'deaktiverte' && p.aktiv) return false
+      if (rolle && !p.roller.includes(rolle)) return false
+      if (firma && !p.firmaer.some((f) => String(f.id) === firma)) return false
+      return treff(sok, [p.navn, p.mobil, p.epost, ...p.firmaer.map((f) => f.navn), ...p.roller])
+    }),
+  )
+
+  function apne(id: number) {
+    window.location.hash = `#/personer/${id}`
+  }
+
+  function tast(e: KeyboardEvent) {
+    const mal = e.target as HTMLElement
+    if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(mal.tagName)) {
+      e.preventDefault()
+      felt?.focus()
     }
   }
 
-  onMount(last)
+  $effect(() => {
+    void app.versjon
+    api
+      .hent<PersonRad[]>('api/personer')
+      .then((p) => {
+        personer = p
+        lastet = true
+      })
+      .catch((x) => (feil = melding(x)))
+  })
 </script>
 
-<section class="k15-card">
-  <div class="rad">
-    <h2>Personer</h2>
-    <a class="k15-btn k15-btn-primary" href="#/ny-person">Ny person</a>
+<svelte:window onkeydown={tast} />
+
+<div class="hode">
+  <h2>Personer</h2>
+  <div class="handlinger">
+    <button type="button" class="k15-btn k15-btn-primary" onclick={() => (app.gi_adgang = {})}>Gi adgang</button>
   </div>
+</div>
 
-  <form class="filter" onsubmit={(e) => { e.preventDefault(); last() }}>
-    <label for="sok">Søk</label>
-    <input id="sok" bind:value={q} placeholder="Navn, mobil, e-post eller firma" />
-    <label for="rolle">Rolle</label>
-    <select id="rolle" bind:value={rolle} onchange={last}>
-      <option value="">Alle</option>
-      {#each ROLLER as r}<option value={r}>{r}</option>{/each}
+<div class="filterlinje">
+  <input
+    bind:this={felt}
+    type="search"
+    placeholder="Søk på navn, mobil, e-post, firma eller rolle  ( / )"
+    aria-label="Søk i personer"
+    bind:value={sok}
+  />
+  {#if roller.length > 0}
+    <select aria-label="Rolle" bind:value={rolle}>
+      <option value="">Alle roller</option>
+      {#each roller as r}<option value={r}>{r}</option>{/each}
     </select>
-    <label class="valg"><input type="checkbox" bind:checked={inaktive} onchange={last} /> Vis inaktive</label>
-    <label class="valg"><input type="checkbox" bind:checked={utloper} onchange={last} /> Utløper i dag</label>
-    <button class="k15-btn k15-btn-secondary" type="submit">Søk</button>
-  </form>
+  {/if}
+  {#if firmaer.length > 1}
+    <select aria-label="Firma" bind:value={firma}>
+      <option value="">Alle firmaer</option>
+      {#each firmaer as f (f.id)}<option value={String(f.id)}>{f.navn}</option>{/each}
+    </select>
+  {/if}
+</div>
+<div class="filterlinje" role="group" aria-label="Utvalg">
+  {#each UTVALG as x (x.u)}
+    <button type="button" class={`brikke ${utvalg === x.u ? 'pa' : ''}`} aria-pressed={utvalg === x.u} onclick={() => (utvalg = x.u)}>
+      {x.tekst}
+    </button>
+  {/each}
+  <span class="svak teller-tekst">Viser {vist.length} av {personer.length}</span>
+</div>
 
-  {#if feil}<p class="feil" role="alert">{feil}</p>{/if}
+{#if feil}<p class="feil" role="alert">{feil}</p>{/if}
 
-  <table>
+<div class="k15-card kort-tabell">
+  <table class="tabell">
     <thead>
-      <tr><th>Navn</th><th>Firma</th><th>Mobil</th><th>E-post</th><th>Roller</th></tr>
+      <tr>
+        <th>Navn</th>
+        <th class="skjul-smal">Mobil / e-post</th>
+        <th class="skjul-smal">Firma</th>
+        <th>Roller</th>
+        <th>Status</th>
+      </tr>
     </thead>
     <tbody>
-      {#each personer as p (p.id)}
-        <tr class:inaktiv={!p.aktiv}>
-          <td><a href={`#/personer/${p.id}`}>{p.navn}</a>{#if !p.aktiv} (inaktiv){/if}
-            {#if p.adgang_utloper_i_dag}<br /><small class="utloper-i-dag">Adgang utløper i dag kl. {kl(p.adgang_utloper_i_dag)}</small>{/if}</td>
-          <td><a href={`#/firmaer/${p.firma.id}`}>{p.firma.navn}</a></td>
-          <td>{p.mobil ?? ''}</td>
-          <td>{p.epost ?? ''}</td>
-          <td>{p.roller.join(', ')}</td>
+      {#each vist as p (p.id)}
+        <tr
+          class="klikk"
+          class:valgt={valgt === p.id}
+          class:inaktiv={!p.aktiv}
+          onclick={() => apne(p.id)}
+        >
+          <td><a href={`#/personer/${p.id}`} onclick={(e) => e.stopPropagation()}>{p.navn}</a></td>
+          <td class="skjul-smal">{p.mobil ?? p.epost ?? ''}</td>
+          <td class="skjul-smal">{p.firmaer.map((f) => f.navn).join(', ')}</td>
+          <td>{#each p.roller as r}<span class="etikett">{r}</span>{/each}</td>
+          <td><Merke merke={person_merke(p)} /></td>
         </tr>
       {:else}
-        <tr><td colspan="5">Ingen personer.</td></tr>
+        <tr>
+          <td colspan="5" class="tom">
+            {#if !lastet}Laster …{:else if personer.length === 0}Ingen personer ennå. Trykk «Gi adgang» for å legge til den første.{:else}Ingen treff.{/if}
+          </td>
+        </tr>
       {/each}
     </tbody>
   </table>
-</section>
+</div>
+
+<style>
+  .teller-tekst {
+    margin-left: auto;
+  }
+  td a {
+    color: var(--k15-tekst);
+    text-decoration: none;
+    font-weight: 600;
+  }
+  td a:hover {
+    text-decoration: underline;
+  }
+</style>

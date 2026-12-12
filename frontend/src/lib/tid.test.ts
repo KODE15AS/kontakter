@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dato_kl, er_utlopt, felt_for, kl, tid_igjen, valg_for, vis_tid } from './tid'
+import { dato_kl, er_utlopt, felt_for, kl, siden, tid_igjen, valg_for, vis_tid } from './tid'
 
 const NA = new Date('2026-12-09T10:00:00Z')
 
@@ -36,11 +36,19 @@ describe('tid_igjen', () => {
 })
 
 describe('valg_for', () => {
-  it('tar bort «uten sluttid» for gjest og leverandør', () => {
-    expect(valg_for(['gjest']).some((v) => v.valg === 'uten')).toBe(false)
-    expect(valg_for(['leverandør', 'ansatt']).some((v) => v.valg === 'uten')).toBe(false)
-    expect(valg_for(['ansatt']).some((v) => v.valg === 'uten')).toBe(true)
-    expect(valg_for([]).some((v) => v.valg === 'uten')).toBe(true)
+  it('tar bort «uten sluttid» når rollen krever sluttid', () => {
+    expect(valg_for(true).some((v) => v.valg === 'uten')).toBe(false)
+    expect(valg_for(false).some((v) => v.valg === 'uten')).toBe(true)
+    expect(valg_for(true).map((v) => v.valg)).toEqual(['1t', '4t', 'dag', 'uke', 'mnd'])
+  })
+})
+
+describe('siden', () => {
+  it('viser relativ tid, og dato etter seks timer', () => {
+    expect(siden('2026-12-09T09:59:30Z', NA)).toBe('nå nettopp')
+    expect(siden('2026-12-09T09:55:00Z', NA)).toBe('for 5 min siden')
+    expect(siden('2026-12-09T07:00:00Z', NA)).toBe('for 3 t siden')
+    expect(siden('2026-12-08T12:00:00Z', NA)).toBe('08.12. kl. 13.00')
   })
 })
 
@@ -50,6 +58,8 @@ describe('felt_for', () => {
     expect(felt_for('E-postadressen er alt registrert på en annen person')).toBe('epost')
     expect(felt_for('Organisasjonsnummeret må ha ni siffer')).toBe('orgnr')
     expect(felt_for('Personen må høre til et firma')).toBe('firma')
+    expect(felt_for('Denne rollen må ha en sluttid')).toBe('rolle')
+    expect(felt_for('Tidspunktet må ligge fram i tid')).toBe('tid')
     expect(felt_for('Noe helt annet')).toBe('')
   })
 })

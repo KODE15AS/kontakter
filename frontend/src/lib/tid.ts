@@ -65,10 +65,18 @@ export const HURTIGVALG: Hurtigvalg[] = [
   { valg: 'uten', tekst: 'Uten sluttid' },
 ]
 
-/** Hurtigvalgene en person kan få: gjest og leverandør kan ikke få «uten sluttid». */
-export function valg_for(roller: string[]): Hurtigvalg[] {
-  const krever = roller.includes('gjest') || roller.includes('leverandør')
-  return krever ? HURTIGVALG.filter((v) => v.valg !== 'uten') : HURTIGVALG
+/** Hurtigvalgene for en rolle: en rolle som krever sluttid, får ikke «uten sluttid». */
+export function valg_for(krever_sluttid: boolean): Hurtigvalg[] {
+  return krever_sluttid ? HURTIGVALG.filter((v) => v.valg !== 'uten') : HURTIGVALG
+}
+
+/** Relativ tid i klartekst: «nå nettopp», «for 5 min siden», «i går kl. 14.02». */
+export function siden(iso: string, na: Date = new Date()): string {
+  const s = Math.floor((na.getTime() - new Date(iso).getTime()) / 1000)
+  if (s < 60) return 'nå nettopp'
+  if (s < 3600) return `for ${Math.floor(s / 60)} min siden`
+  if (s < 6 * 3600) return `for ${Math.floor(s / 3600)} t siden`
+  return dato_kl(iso)
 }
 
 /** Datoen og klokkeslettet i en `datetime-local` (nettleserens sone) som RFC 3339. */
@@ -85,7 +93,8 @@ export function felt_for(melding: string): string {
   if (m.startsWith('organisasjonsnummer')) return 'orgnr'
   if (m.includes('firma')) return 'firma'
   if (m.startsWith('navn')) return 'navn'
-  if (m.startsWith('slug')) return 'slug'
-  if (m.includes('rolle')) return 'roller'
+  if (m.startsWith('kortnavn')) return 'slug'
+  if (m.includes('rolle')) return 'rolle'
+  if (m.startsWith('tidspunkt') || m.startsWith('velg hvor lenge') || m.includes('sluttid')) return 'tid'
   return ''
 }
