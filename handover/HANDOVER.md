@@ -63,7 +63,9 @@ oppfylt. Resten venter på Nøkkel og på normen «innlogging».
   `handover/2026-12-12-gjennomgang-design-spec.md`. Den har Jørns
   beslutninger om synk med Fiken, personer i flere firmaer, roller med
   grupper og rettigheter i stedet for adgangsgrupper, og et API som svarer
-  på spørsmål. Arkitekt skriver planen for etappe 2 fra den.
+  på spørsmål. Spesifikasjonen for etappe 2 er
+  `handover/2026-12-12-design-spec-kontakter-rev-2.md` (Rev 2). Arkitekt
+  skriver planen fra den.
 
 - **Hemmeligheter:** masterkopi i Bitwarden Secrets Manager, levert av
   Bitvordr til `secrets/` og montert som Compose-secrets (se README).
