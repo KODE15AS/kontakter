@@ -59,6 +59,12 @@ Utviklingen sto på pause fra 09.12.2026 til hemmelighetene hadde en fast
 ordning (Σ 0 og Σ 1). Bitvordr er nå i drift, så den betingelsen er
 oppfylt. Resten venter på Nøkkel og på normen «innlogging».
 
+- **Etappe 2:** gjennomgangen av design spec Rev 1 (12.12.2026) står i
+  `handover/2026-12-12-gjennomgang-design-spec.md`. Den har Jørns
+  beslutninger om synk med Fiken, personer i flere firmaer, roller med
+  grupper og rettigheter i stedet for adgangsgrupper, og et API som svarer
+  på spørsmål. Arkitekt skriver planen for etappe 2 fra den.
+
 - **Hemmeligheter:** masterkopi i Bitwarden Secrets Manager, levert av
   Bitvordr til `secrets/` og montert som Compose-secrets (se README).
   En ny eller byttet verdi legges inn i Bitvordr, installeres på raven,
