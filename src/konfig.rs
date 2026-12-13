@@ -15,6 +15,10 @@ pub struct Konfig {
     pub nokkel_token: Option<String>,
     pub regnskapssjef_url: Option<String>,
     pub regnskapssjef_token: Option<String>,
+    /// Domenet passkeyene bindes til (RP-id), for eksempel `kode15.app`.
+    pub passkey_rp_id: Option<String>,
+    /// Adressen nettleseren bruker. Mangler den, brukes `BASE_URL`.
+    pub passkey_origin: Option<String>,
 }
 
 fn valgfri(navn: &str) -> Option<String> {
@@ -74,6 +78,8 @@ impl Konfig {
             nokkel_token: valgfri("NOKKEL_TOKEN"),
             regnskapssjef_url: valgfri("REGNSKAPSSJEF_URL"),
             regnskapssjef_token: hemmelighet("REGNSKAPSSJEF_TOKEN")?,
+            passkey_rp_id: valgfri("PASSKEY_RP_ID"),
+            passkey_origin: valgfri("PASSKEY_ORIGIN"),
         })
     }
 }
@@ -93,6 +99,8 @@ impl fmt::Debug for Konfig {
             .field("nokkel_token_satt", &self.nokkel_token.is_some())
             .field("regnskapssjef_url_satt", &self.regnskapssjef_url.is_some())
             .field("regnskapssjef_token_satt", &self.regnskapssjef_token.is_some())
+            .field("passkey_rp_id", &self.passkey_rp_id)
+            .field("passkey_origin", &self.passkey_origin)
             .finish()
     }
 }

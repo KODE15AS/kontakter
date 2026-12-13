@@ -100,7 +100,7 @@
           {/each}
         </div>
       {:else}
-        <p class="svak">Ingen Drengr har meldt inn rettigheter ennå.</p>
+        <p class="svak">Ingen rettigheter ennå. Lag dem under Rettigheter.</p>
       {/each}
     </fieldset>
     {#if skjemafeil}<p class="feil" role="alert">{skjemafeil}</p>{/if}

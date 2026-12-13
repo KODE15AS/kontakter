@@ -46,11 +46,21 @@ impl Sms {
 
     /// Sender engangskoden. Feil logges med person-ID, aldri med nummeret.
     pub async fn send_kode(&self, person_id: i64, mobil: &str, kode: &str) {
+        self.send_kode_for(person_id, mobil, kode, None).await;
+    }
+
+    /// Som `send_kode`. Med `vert` (for eksempel `kontakter.kode15.app`) får
+    /// SMS-en linja `@vert #kode` til slutt, så nettleseren fyller inn koden
+    /// selv, og bare på den siden.
+    pub async fn send_kode_for(&self, person_id: i64, mobil: &str, kode: &str, vert: Option<&str>) {
         if let Sms::Logg = self {
             tracing::info!("SMS_AKTIV=false, ingen SMS sendt. Engangskode for person {person_id}: {kode}");
             return;
         }
-        let tekst = format!("Koden din til Kontakter er {kode}. Den gjelder i 10 minutter.");
+        let mut tekst = format!("Koden din til Kontakter er {kode}. Den gjelder i 10 minutter.");
+        if let Some(v) = vert {
+            tekst.push_str(&format!("\n\n@{v} #{kode}"));
+        }
         self.send_tekst(person_id, mobil, &tekst).await;
     }
 

@@ -35,7 +35,6 @@ impl Liksom {
 pub fn app(liksom: Liksom) -> Router {
     Router::new()
         .route("/api/kontakter/invitasjon", post(motta))
-        .route("/api/kontakter/endret", post(motta))
         .route("/liksom/modus", get(hent_modus).put(sett_modus))
         .route("/liksom/mottatt", get(mottatt))
         .with_state(liksom)

@@ -4,10 +4,21 @@ export type Meg = {
   innlogget: true
   id: number
   navn: string
+  /** Super admin eller firma-admin: når flaten. Andre er bare innlogget. */
+  admin: boolean
+  metode: 'sms' | 'passkey'
+  passkey_mulig: boolean
   super_admin: boolean
   firmaer: { id: number; navn: string }[]
   nokkel_koblet: boolean
   fiken_koblet: boolean
+}
+
+export type PasskeyRad = {
+  id: number
+  navn: string
+  opprettet: string
+  sist_brukt: string | null
 }
 
 export type FirmaRad = {
@@ -116,7 +127,7 @@ export type Rettighet = {
   drengr: string
   navn: string
   aktiv: boolean
-  meldt: string
+  endret: string
   antall_roller: number
 }
 

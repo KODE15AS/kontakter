@@ -13,6 +13,8 @@ pub mod liksom_nokkel;
 pub mod liksom_regnskapssjef;
 pub mod nokkel;
 pub mod normaliser;
+pub mod oidc;
+pub mod passkey;
 pub mod person;
 pub mod sms;
 pub mod tilgang;
@@ -51,14 +53,14 @@ pub struct Tilstand {
     /// sha256 av `TJENESTE_TOKEN`. `None` gir 503 på `api/tjeneste/…`.
     pub tjeneste_token_hash: Option<String>,
     pub grenser: Arc<innlogging::Grenser>,
-    /// Hvor lenge en melding til Nøkkel kan vente før det varsles.
-    pub varsel_etter: Duration,
-    /// Vekker arbeideren for køen til Nøkkel.
-    pub vekker: Arc<Notify>,
     /// Vekker synken med Fiken.
     pub fiken_vekker: Arc<Notify>,
     /// Bare én runde mot Fiken om gangen.
     pub fiken_las: Arc<Mutex<()>>,
+    /// `Some` når `PASSKEY_RP_ID` og adressen er satt.
+    pub webauthn: Option<Arc<webauthn_rs::Webauthn>>,
+    /// Utstederen for OIDC (`BASE_URL` uten `/` til slutt). `None` stenger OIDC.
+    pub utsteder: Option<String>,
 }
 
 impl Tilstand {
@@ -71,10 +73,10 @@ impl Tilstand {
             fiken: None,
             tjeneste_token_hash: None,
             grenser: Arc::new(innlogging::Grenser::default()),
-            varsel_etter: Duration::from_secs(15 * 60),
-            vekker: Arc::new(Notify::new()),
             fiken_vekker: Arc::new(Notify::new()),
             fiken_las: Arc::new(Mutex::new(())),
+            webauthn: None,
+            utsteder: None,
         }
     }
 
@@ -86,16 +88,16 @@ impl Tilstand {
     }
 }
 
-/// Arbeiderne i bakgrunnen: køen til Nøkkel (hvert 5. sekund, og når den
-/// vekkes) og synken med Fiken (hvert 10. minutt, og når den vekkes).
+/// Arbeiderne i bakgrunnen: synken med Fiken (hvert 10. minutt, og når den
+/// vekkes) og opprydding i utløpte koder, sesjoner og tokens (hver time).
 pub fn start_bakgrunn(t: Tilstand) {
-    let k = t.clone();
+    let r = t.clone();
     tokio::spawn(async move {
         loop {
-            if nokkel::runde(&k).await.is_err() {
-                tracing::warn!("Køen til Nøkkel: databasefeil");
+            if rydd(&r.db).await.is_err() {
+                tracing::warn!("Oppryddingen: databasefeil");
             }
-            let _ = tokio::time::timeout(Duration::from_secs(5), k.vekker.notified()).await;
+            tokio::time::sleep(Duration::from_secs(3600)).await;
         }
     });
     if t.fiken.is_some() {
@@ -112,6 +114,17 @@ pub fn start_bakgrunn(t: Tilstand) {
     }
 }
 
+/// Sletter utløpte koder, sesjoner, utfordringer og tokens.
+pub async fn rydd(db: &PgPool) -> Result<(), sqlx::Error> {
+    for tabell in ["engangskode", "sesjon", "passkey_utfordring", "autorisasjonskode", "tilgangstoken"] {
+        // Tabellnavnene er faste, ikke fra brukeren.
+        sqlx::query(&format!("delete from {tabell} where utloper < now() - interval '1 day'"))
+            .execute(db)
+            .await?;
+    }
+    Ok(())
+}
+
 pub fn app(tilstand: Tilstand) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
@@ -119,6 +132,16 @@ pub fn app(tilstand: Tilstand) -> Router {
         .route("/api/innlogging", post(innlogging::logg_inn))
         .route("/api/utlogging", post(innlogging::logg_ut))
         .route("/api/meg", get(innlogging::meg))
+        .route("/api/bekreft", post(innlogging::bekreft))
+        .route("/api/bekreft/kode", post(innlogging::bekreft_kode))
+        .route("/api/passkey", get(passkey::liste))
+        .route("/api/passkey/{id}/fjern", post(passkey::fjern))
+        .route("/api/passkey/ny/start", post(passkey::ny_start))
+        .route("/api/passkey/ny/fullfor", post(passkey::ny_fullfor))
+        .route("/api/passkey/inn/start", post(passkey::inn_start))
+        .route("/api/passkey/inn/fullfor", post(passkey::inn_fullfor))
+        .route("/api/passkey/bekreft/start", post(passkey::bekreft_start))
+        .route("/api/passkey/bekreft/fullfor", post(passkey::bekreft_fullfor))
         .route("/api/oversikt", get(tildeling::oversikt))
         .route("/api/firmaer", get(firma::liste).post(firma::ny))
         .route("/api/firmaer/{id}", get(firma::hent).put(firma::endre))
@@ -132,7 +155,8 @@ pub fn app(tilstand: Tilstand) -> Router {
         .route("/api/tildelinger/{id}/endre", post(tildeling::endre))
         .route("/api/tildelinger/{id}/avslutt", post(tildeling::avslutt))
         .route("/api/tildelinger/{id}/angre", post(tildeling::angre))
-        .route("/api/rettigheter", get(tilgangsstyring::rettigheter))
+        .route("/api/rettigheter", get(tilgangsstyring::rettigheter).post(tilgangsstyring::ny_rettighet))
+        .route("/api/rettigheter/{slug}", put(tilgangsstyring::endre_rettighet))
         .route("/api/roller", get(tilgangsstyring::roller).post(tilgangsstyring::ny_rolle))
         .route("/api/roller/{id}", put(tilgangsstyring::endre_rolle))
         .route("/api/grupper", get(tilgangsstyring::grupper).post(tilgangsstyring::ny_gruppe))
@@ -142,8 +166,14 @@ pub fn app(tilstand: Tilstand) -> Router {
         .route("/api/fiken/synk", post(fiken::synk_na))
         .route("/api/logg", get(hendelse::liste))
         .route("/api/tjeneste/sjekk", get(tjeneste_api::sjekk))
-        .route("/api/tjeneste/rettigheter/{drengr}", get(tjeneste_api::for_drengr).put(tjeneste_api::meld_inn))
+        .route("/api/tjeneste/rettigheter/{drengr}", get(tjeneste_api::katalog))
         .route("/api/tjeneste/personer/{id}", get(tjeneste_api::person))
+        .route("/.well-known/openid-configuration", get(oidc::oppsett))
+        .route("/oidc/jwks", get(oidc::jwks))
+        .route("/oidc/authorize", get(oidc::authorize))
+        .route("/oidc/token", post(oidc::token))
+        .route("/oidc/userinfo", get(oidc::userinfo).post(oidc::userinfo))
+        .route("/oidc/logout", get(oidc::logout))
         .fallback(fallback)
         .layer(middleware::from_fn_with_state(
             tilstand.clone(),

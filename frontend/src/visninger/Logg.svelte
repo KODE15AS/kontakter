@@ -35,7 +35,14 @@
     'invitasjon.sendt': 'Nøkkelinvitasjon sendt',
     'invitasjon.feilet': 'Nøkkelinvitasjon feilet',
     'admin.opprettet': 'Super admin lagt inn fra kommandolinjen',
+    innlogging: 'Logget inn',
     'rettigheter.meldt': 'Rettigheter meldt inn',
+    'rettighet.opprettet': 'Rettighet laget',
+    'rettighet.endret': 'Rettighet endret',
+    'passkey.lagt_til': 'Passkey lagt til',
+    'passkey.fjernet': 'Passkey fjernet',
+    'oidc.innlogging': 'Logget inn i en tjeneste',
+    'klient.lagret': 'Tjeneste registrert for innlogging',
   }
 
   function tekst(hva: string): string {

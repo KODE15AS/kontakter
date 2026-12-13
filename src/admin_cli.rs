@@ -1,4 +1,5 @@
-//! Kommandolinjen: `tjeneste superadmin` og `tjeneste skjema` (lesende).
+//! Kommandolinjen: `tjeneste superadmin`, `tjeneste klient` og
+//! `tjeneste skjema` (lesende).
 
 use std::process::ExitCode;
 
@@ -148,7 +149,7 @@ pub async fn lag_admin(
     Ok(Ok((person, firma)))
 }
 
-pub const TABELLER: [&str; 17] = [
+pub const TABELLER: [&str; 22] = [
     "firma",
     "person",
     "tilknytning",
@@ -161,11 +162,16 @@ pub const TABELLER: [&str; 17] = [
     "gruppe_rolle",
     "tildeling",
     "invitasjon",
-    "utgaende",
     "varsel",
     "hendelse",
     "engangskode",
     "sesjon",
+    "passkey",
+    "passkey_utfordring",
+    "klient",
+    "signeringsnokkel",
+    "autorisasjonskode",
+    "tilgangstoken",
 ];
 
 /// Skriver tabellene, migreringene som er kjørt, og antall rader per tabell.
@@ -224,4 +230,111 @@ pub async fn skjema() -> ExitCode {
         _ => println!("  ingen er kjørt"),
     }
     ExitCode::SUCCESS
+}
+
+async fn pool() -> Result<sqlx::PgPool, ExitCode> {
+    let konfig = Konfig::fra_miljo().map_err(|e| {
+        eprintln!("{e}");
+        ExitCode::from(1)
+    })?;
+    let pool = db::koble(&konfig.database_url).await.map_err(|_| {
+        eprintln!("Kunne ikke koble til databasen.");
+        ExitCode::from(1)
+    })?;
+    db::migrer(&pool).await.map_err(|_| {
+        eprintln!("Migreringene feilet.");
+        ExitCode::from(1)
+    })?;
+    Ok(pool)
+}
+
+const KLIENT_BRUK: &str = "Bruk:
+  tjeneste klient liste
+  tjeneste klient ny <id> \"<navn>\" <adresse tilbake>... [--hemmelighet-fra-stdin]
+  tjeneste klient av <id>
+
+`ny` lager eller bytter tjenesten. Uten --hemmelighet-fra-stdin lages
+hemmeligheten her og skrives ut én gang: legg den i Bitvordr. Med flagget
+leses den fra stdin (minst 32 tegn), for eksempel fra fila Bitvordr leverer.";
+
+/// `tjeneste klient …`: tjenestene som logger inn gjennom Kontakter (OIDC).
+pub async fn klient(args: &[String]) -> ExitCode {
+    let pool = match pool().await {
+        Ok(p) => p,
+        Err(k) => return k,
+    };
+    match args.first().map(String::as_str) {
+        Some("liste") => {
+            let rader: Result<Vec<(String, String, Vec<String>, bool)>, _> =
+                sqlx::query_as("select id, navn, adresser, aktiv from klient order by id")
+                    .fetch_all(&pool)
+                    .await;
+            match rader {
+                Ok(r) if r.is_empty() => println!("Ingen tjenester er registrert."),
+                Ok(r) => {
+                    for (id, navn, adresser, aktiv) in r {
+                        let status = if aktiv { "aktiv" } else { "av" };
+                        println!("{id} ({navn}, {status}): {}", adresser.join(" "));
+                    }
+                }
+                Err(_) => {
+                    eprintln!("Databasefeil.");
+                    return ExitCode::from(1);
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        Some("ny") if args.len() >= 4 => {
+            let fra_stdin = args.iter().any(|a| a == "--hemmelighet-fra-stdin");
+            let adresser: Vec<String> =
+                args[3..].iter().filter(|a| !a.starts_with("--")).cloned().collect();
+            let hemmelighet = if fra_stdin {
+                let mut s = String::new();
+                if std::io::Read::read_to_string(&mut std::io::stdin(), &mut s).is_err() {
+                    eprintln!("Kunne ikke lese hemmeligheten fra stdin.");
+                    return ExitCode::from(1);
+                }
+                Some(s)
+            } else {
+                None
+            };
+            match crate::oidc::lagre_klient(&pool, &args[1], &args[2], &adresser, hemmelighet).await {
+                Ok(Ok(h)) => {
+                    println!("Tjenesten {} er lagret.", args[1]);
+                    if !fra_stdin {
+                        println!("Hemmeligheten (vises bare nå, legg den i Bitvordr): {h}");
+                    }
+                    ExitCode::SUCCESS
+                }
+                Ok(Err(m)) => {
+                    eprintln!("{m}");
+                    ExitCode::from(1)
+                }
+                Err(_) => {
+                    eprintln!("Databasefeil. Ingenting er endret.");
+                    ExitCode::from(1)
+                }
+            }
+        }
+        Some("av") if args.len() == 2 => {
+            match sqlx::query("update klient set aktiv = false where id = $1").bind(&args[1]).execute(&pool).await {
+                Ok(r) if r.rows_affected() == 1 => {
+                    println!("Tjenesten {} er slått av.", args[1]);
+                    ExitCode::SUCCESS
+                }
+                Ok(_) => {
+                    eprintln!("Fant ikke tjenesten.");
+                    ExitCode::from(1)
+                }
+                Err(_) => {
+                    eprintln!("Databasefeil.");
+                    ExitCode::from(1)
+                }
+            }
+        }
+        _ => {
+            eprintln!("{KLIENT_BRUK}");
+            ExitCode::from(2)
+        }
+    }
 }

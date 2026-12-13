@@ -38,31 +38,68 @@ Feil svares med HTTP-status og `{ "feil": "…" }`. Kontakter synker hvert
 trykker «Synk med Fiken nå». Liksom-Regnskapssjefen i
 `src/liksom_regnskapssjef.rs` viser kontrakten i kode.
 
-## Til `nokkel`: invitasjon, endringer og rettigheter
+## Til `nokkel` og andre tjenester: Kontakter er identitetstilbyderen
 
-Fra etappe 1 står pekeren om `api/kontakter/invitasjon` og
-`api/kontakter/endret` i `2026-12-09-pekere-etappe-1.md`. Etappe 2 endrer
-dette:
+Endret 13.12.2026 etter beslutning fra Jørn. Kontakter er fasiten for hvem
+som er hvem og hvem som har tilgang til hva. Kontakter sender ingenting ut
+når tilgang endres. Tjenestene spør Kontakter når de trenger svaret.
 
-1. `POST api/kontakter/invitasjon` har nå også `kanal`: `sms`, `epost` eller
-   `begge`. Kroppen er `{ "person_id": 12, "kanal": "sms" }`.
-2. `POST api/kontakter/endret` (`{ "person_id": 12 }`) går nå gjennom en kø i
-   Kontakter. Kommer meldingen ikke fram, prøves den på nytt med økende
-   pause. Etter 15 minutter får den som ga rollen én SMS og et varsel.
-   Nøkkel bør svare `{ "sendt": true }`.
-3. Nytt: Nøkkel melder inn sine rettigheter med
-   `PUT api/tjeneste/rettigheter/nokkel` og en liste
-   `[{ "slug": "port", "navn": "Hovedporten" }, …]`. En rettighet som ikke er
-   med i neste innmelding, blir inaktiv. Adgangsgruppene fra etappe 1 er
-   overført som rettighetene `nokkel:<slug>`.
-4. Nytt: Nøkkel kan spørre i stedet for å kopiere:
-   `GET api/tjeneste/sjekk?person=12&rettighet=nokkel:port` svarer
-   `{ "tillatt": true, "gyldig_til": "2026-12-12T20:00:00Z" }`.
-   `GET api/tjeneste/rettigheter/nokkel` gir alle personer med en rettighet
-   hos Nøkkel, med sluttid.
+Det som er tatt bort fra etappe 1 og 2:
 
-Alle kall til `api/tjeneste/…` bruker det felles tjenestetokenet
-(`Authorization: Bearer`), som skal ligge under `shared` i Bitvordr.
+- `POST api/kontakter/endret` til Nøkkel, køen med nye forsøk og SMS-varselet
+  etter 15 minutter. Ingen kopi av tilgang skal ligge hos Nøkkel.
+- `PUT api/tjeneste/rettigheter/{drengr}`. Tjenestene melder ikke inn
+  rettighetene sine. Super admin lager dem i Kontakter under
+  Tilgangsstyring → Rettigheter, som `<drengr>:<slug>`. Adgangsgruppene fra
+  etappe 1 finnes alt som `nokkel:<slug>`.
+
+Dette står igjen:
+
+1. `POST api/kontakter/invitasjon` til Nøkkel, med `kanal` (`sms`, `epost`
+   eller `begge`): `{ "person_id": 12, "kanal": "sms" }`.
+
+### Innlogging (OpenID Connect)
+
+En tjeneste som vil ha innlogging for KODE15, sender brukeren til Kontakter
+og får en kode tilbake. Det er vanlig OpenID Connect med kode og PKCE (S256).
+Et ferdig OIDC-bibliotek kan brukes uten tilpasning.
+
+- Oppsett: `https://kontakter.kode15.app/.well-known/openid-configuration`.
+- Utsteder (`iss`): `https://kontakter.kode15.app`. ID-tokenet er signert med
+  ES256, og nøklene ligger på `oidc/jwks`.
+- Scope: `openid` og eventuelt `profile`, `email` og `phone`. `sub` er
+  person-ID-en i Kontakter.
+- `oidc/userinfo` med tilgangstokenet gir firmaer, roller og rettigheter,
+  hentet fra databasen i det kallet gjøres. ID-tokenet har bare navnet og
+  hvem personen er, ikke rettighetene.
+- `oidc/logout?client_id=…&post_logout_redirect_uri=…` logger ut av Kontakter.
+- Brukeren logger inn med passkey (bundet til `kode15.app`, så den virker
+  for alle tjenestene) eller med SMS-kode. Er brukeren alt innlogget, går
+  hen rett tilbake.
+
+En tjeneste blir klient slik (på raven, i containeren `kontakter`):
+
+    docker exec -i kontakter tjeneste klient ny nokkel "Nøkkel" \
+      https://nokkel.kode15.app/oidc/tilbake --hemmelighet-fra-stdin
+
+Hemmeligheten leses fra stdin og legges i Bitvordr hos tjenesten
+(forslag: `nokkel/oidc_klient`). `tjeneste klient liste` viser klientene, og
+`tjeneste klient av <id>` slår en av.
+
+### Tilgang fra tjenestene (uten innlogget bruker)
+
+Med det felles tjenestetokenet (`Authorization: Bearer`, under `shared` i
+Bitvordr):
+
+- `GET api/tjeneste/sjekk?person=12&rettighet=nokkel:port` svarer
+  `{ "tillatt": true, "gyldig_til": "2026-12-12T20:00:00Z" }`. Svaret er
+  levende og skal ikke lagres lenger enn kallet varer.
+- `GET api/tjeneste/rettigheter/nokkel` gir rettighetene som finnes for
+  Nøkkel (katalogen), uten personer.
+- `GET api/tjeneste/personer/{id}` gir personen med firmaer og rettigheter.
+
+Nøkkel må altså spørre Kontakter når en dør skal åpnes, eller ha en kort
+hurtigbuffer. Sluttiden (`gyldig_til`) håndheves av den som spør.
 
 ## Til `raven-platform`: web-profilen
 

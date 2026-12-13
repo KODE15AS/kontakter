@@ -287,6 +287,7 @@ pub async fn endre(
     if let Some(a) = valgfri_bool(&o, "aktiv")? {
         if a != aktiv0 {
             if !a {
+                inn.krev_bekreftet()?;
                 if navn0 == FIRMA {
                     return Err(Feil::bad("KODE15 AS kan ikke deaktiveres"));
                 }

@@ -97,7 +97,7 @@
       {#each data?.drengr ?? [] as d}
         <label class="valg"><input type="checkbox" value={d} bind:group={drengr} /> {d}</label>
       {:else}
-        <span class="svak">Ingen Drengr har meldt inn rettigheter.</span>
+        <span class="svak">Ingen rettigheter ennå. Lag dem under Rettigheter.</span>
       {/each}
     </fieldset>
     <fieldset class="firmaer">

@@ -26,6 +26,7 @@ async fn main() -> ExitCode {
             }
             admin_cli::admin(&args[2], &args[3]).await
         }
+        Some("klient") => admin_cli::klient(&args[2..]).await,
         Some("liksom-regnskapssjef") => {
             // Bare for prøveutgaven.
             let port = std::env::var("LIKSOM_PORT")
@@ -45,7 +46,7 @@ async fn main() -> ExitCode {
             tjeneste::liksom_nokkel::kjor(port, &token).await
         }
         Some(_) => {
-            eprintln!("Ukjent kommando. Bruk: tjeneste [skjema]");
+            eprintln!("Ukjent kommando. Bruk: tjeneste [skjema | superadmin | klient]");
             ExitCode::from(2)
         }
     }
@@ -99,6 +100,19 @@ async fn tjener() -> ExitCode {
     }
     if let (Some(url), Some(token)) = (&konfig.regnskapssjef_url, &konfig.regnskapssjef_token) {
         tilstand.fiken = Some(tjeneste::fiken::Regnskapssjef::ny(url, token));
+    }
+    tilstand.utsteder = konfig.base_url.as_deref().map(|u| u.trim_end_matches('/').to_string());
+    if let Some(rp_id) = &konfig.passkey_rp_id {
+        match konfig.passkey_origin.as_deref().or(konfig.base_url.as_deref()) {
+            Some(origin) => match tjeneste::passkey::oppsett(rp_id, origin) {
+                Ok(w) => {
+                    tracing::info!("Passkey er på for {rp_id} ({origin}).");
+                    tilstand.webauthn = Some(w);
+                }
+                Err(e) => tracing::warn!("{e}. Passkey er av."),
+            },
+            None => tracing::warn!("PASSKEY_RP_ID er satt, men BASE_URL mangler. Passkey er av."),
+        }
     }
     tilstand.tjeneste_token_hash = konfig
         .tjeneste_token

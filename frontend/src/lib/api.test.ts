@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { api, ApiFeil, melding } from './api'
+import { api, ApiFeil, melding, ved_bekreft } from './api'
 
 function svar(status: number, kropp: unknown): Response {
   return new Response(JSON.stringify(kropp), {
@@ -10,6 +10,7 @@ function svar(status: number, kropp: unknown): Response {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  ved_bekreft(null)
 })
 
 describe('api', () => {
@@ -60,5 +61,30 @@ describe('api', () => {
   it('gir en lesbar melding når tjenesten ikke svarer', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('nett')))
     await expect(api.hent('api/meg')).rejects.toMatchObject({ message: 'Tjenesten svarer ikke' })
+  })
+
+  it('ber om bekreftelse ved 403 med bekreft, og prøver én gang til', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(svar(403, { feil: 'Bekreft at det er deg før du gjør dette', bekreft: true }))
+      .mockResolvedValueOnce(svar(200, { id: 1 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const spurt = vi.fn().mockResolvedValue(true)
+    ved_bekreft(spurt)
+    await expect(api.post('api/roller', { navn: 'X' })).resolves.toEqual({ id: 1 })
+    expect(spurt).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('gir feilen når bekreftelsen avbrytes, og spør ikke ved vanlig 403', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(svar(403, { feil: 'Bekreft at det er deg før du gjør dette', bekreft: true })))
+    ved_bekreft(vi.fn().mockResolvedValue(false))
+    await expect(api.post('api/roller', {})).rejects.toMatchObject({ status: 403 })
+
+    const spurt = vi.fn()
+    ved_bekreft(spurt)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(svar(403, { feil: 'Bare super admin kan gjøre dette' })))
+    await expect(api.post('api/roller', {})).rejects.toMatchObject({ status: 403 })
+    expect(spurt).not.toHaveBeenCalled()
   })
 })

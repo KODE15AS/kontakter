@@ -1,6 +1,7 @@
-//! Tilgangsstyring for super admin: rettighetene Drengene har meldt inn,
+//! Tilgangsstyring for super admin: rettighetene (katalogen, per Drengr),
 //! roller (samlinger av rettigheter) og grupper (hvilke roller et firma kan
-//! gi, og fra hvilke Drengr).
+//! gi, og fra hvilke Drengr). Alt forvaltes her; Drengene spør Kontakter.
+//! Endringer krever bekreftet innlogging (`krev_bekreftet`).
 
 use axum::body::Bytes;
 use axum::extract::{Extension, Path, State};
@@ -24,13 +25,113 @@ pub async fn rettigheter(
     inn.krev_super()?;
     let tekst: String = sqlx::query_scalar(
         "select coalesce(json_agg(r order by r.drengr, r.slug), '[]'::json)::text from ( \
-           select slug, drengr, navn, aktiv, meldt, \
+           select slug, drengr, navn, aktiv, endret, \
                   (select count(*) from rolle_rettighet rr where rr.rettighet = x.slug) as antall_roller \
            from rettighet x) r",
     )
     .fetch_one(&t.db)
     .await?;
     Ok(Json(json_fra(tekst)))
+}
+
+const RETTIGHET_JSON: &str = "json_build_object('slug', x.slug, 'drengr', x.drengr, 'navn', x.navn, \
+    'aktiv', x.aktiv, 'endret', x.endret, \
+    'antall_roller', (select count(*) from rolle_rettighet rr where rr.rettighet = x.slug))";
+
+async fn rettighet_json(conn: &mut PgConnection, slug: &str) -> Result<Value, Feil> {
+    let tekst: Option<String> =
+        sqlx::query_scalar(&format!("select {RETTIGHET_JSON}::text from rettighet x where x.slug = $1"))
+            .bind(slug)
+            .fetch_optional(conn)
+            .await?;
+    tekst.map(json_fra).ok_or_else(Feil::ikke_funnet)
+}
+
+/// `POST api/rettigheter` med `drengr`, `slug` (uten Drengen) og `navn`.
+/// Gir for eksempel `nokkel:port`.
+pub async fn ny_rettighet(
+    State(t): State<Tilstand>,
+    Extension(inn): Extension<Innlogget>,
+    kropp: Bytes,
+) -> Result<Json<Value>, Feil> {
+    inn.krev_super()?;
+    inn.krev_bekreftet()?;
+    let o = objekt(&kropp)?;
+    let navn = normaliser::krev_navn(&o)?;
+    let drengr = match normaliser::valgfri_tekst(&o, "drengr")? {
+        Some(Some(d)) => d,
+        _ => return Err(Feil::bad("Drengr mangler")),
+    };
+    if !normaliser::slug_gyldig(&drengr) {
+        return Err(Feil::bad("Drengr kan bare ha små bokstaver, tall og bindestrek"));
+    }
+    if drengr == "kontakter" {
+        return Err(Feil::bad("Rettighetene til Kontakter er faste"));
+    }
+    let slug = slug_eller_fra_navn(&o, &navn)?;
+    let full = format!("{drengr}:{slug}");
+    let mut tx = t.db.begin().await?;
+    let ny: Option<String> = sqlx::query_scalar(
+        "insert into rettighet (slug, drengr, navn) values ($1, $2, $3) on conflict (slug) do nothing returning slug",
+    )
+    .bind(&full)
+    .bind(&drengr)
+    .bind(&navn)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if ny.is_none() {
+        return Err(Feil::bad("Det finnes alt en rettighet med dette kortnavnet"));
+    }
+    hendelse::skriv(&mut *tx, Some(inn.person_id), "rettighet.opprettet", Some(&format!("rettighet:{full}")), None,
+        Some(json!({ "navn": navn }))).await?;
+    let svar = rettighet_json(&mut tx, &full).await?;
+    tx.commit().await?;
+    Ok(Json(svar))
+}
+
+/// `PUT api/rettigheter/{slug}`: `navn` og `aktiv`. En inaktiv rettighet
+/// gjelder ikke for noen, også om rollen har den.
+pub async fn endre_rettighet(
+    State(t): State<Tilstand>,
+    Extension(inn): Extension<Innlogget>,
+    Path(slug): Path<String>,
+    kropp: Bytes,
+) -> Result<Json<Value>, Feil> {
+    inn.krev_super()?;
+    inn.krev_bekreftet()?;
+    let o = objekt(&kropp)?;
+    let mut tx = t.db.begin().await?;
+    let rad: Option<(String, String, bool)> =
+        sqlx::query_as("select drengr, navn, aktiv from rettighet where slug = $1 for update")
+            .bind(&slug)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let (drengr, navn0, aktiv0) = rad.ok_or_else(Feil::ikke_funnet)?;
+    if drengr == "kontakter" {
+        return Err(Feil::bad("Rettighetene til Kontakter er faste"));
+    }
+    let navn = if o.contains_key("navn") { normaliser::krev_navn(&o)? } else { navn0.clone() };
+    let aktiv = valgfri_bool(&o, "aktiv")?.unwrap_or(aktiv0);
+    let mut felter: Vec<&str> = Vec::new();
+    if navn != navn0 {
+        felter.push("navn");
+    }
+    if aktiv != aktiv0 {
+        felter.push("aktiv");
+    }
+    if !felter.is_empty() {
+        sqlx::query("update rettighet set navn = $2, aktiv = $3, endret = now() where slug = $1")
+            .bind(&slug)
+            .bind(&navn)
+            .bind(aktiv)
+            .execute(&mut *tx)
+            .await?;
+        hendelse::skriv(&mut *tx, Some(inn.person_id), "rettighet.endret", Some(&format!("rettighet:{slug}")), None,
+            Some(json!({ "felter": felter }))).await?;
+    }
+    let svar = rettighet_json(&mut tx, &slug).await?;
+    tx.commit().await?;
+    Ok(Json(svar))
 }
 
 const ROLLE_JSON: &str = "json_build_object('id', r.id, 'slug', r.slug, 'navn', r.navn, \
@@ -111,6 +212,7 @@ pub async fn ny_rolle(
     kropp: Bytes,
 ) -> Result<Json<Value>, Feil> {
     inn.krev_super()?;
+    inn.krev_bekreftet()?;
     let o = objekt(&kropp)?;
     let navn = normaliser::krev_navn(&o)?;
     let slug = slug_eller_fra_navn(&o, &navn)?;
@@ -153,6 +255,7 @@ pub async fn endre_rolle(
     kropp: Bytes,
 ) -> Result<Json<Value>, Feil> {
     inn.krev_super()?;
+    inn.krev_bekreftet()?;
     let id = id_fra(&id)?;
     let o = objekt(&kropp)?;
     let mut tx = t.db.begin().await?;
@@ -309,6 +412,7 @@ pub async fn ny_gruppe(
     kropp: Bytes,
 ) -> Result<Json<Value>, Feil> {
     inn.krev_super()?;
+    inn.krev_bekreftet()?;
     let o = objekt(&kropp)?;
     let navn = normaliser::krev_navn(&o)?;
     let slug = slug_eller_fra_navn(&o, &navn)?;
@@ -340,6 +444,7 @@ pub async fn endre_gruppe(
     kropp: Bytes,
 ) -> Result<Json<Value>, Feil> {
     inn.krev_super()?;
+    inn.krev_bekreftet()?;
     let id = id_fra(&id)?;
     let o = objekt(&kropp)?;
     let mut tx = t.db.begin().await?;

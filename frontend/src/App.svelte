@@ -1,13 +1,18 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { api } from './lib/api'
+  import { api, ved_bekreft } from './lib/api'
   import { app } from './lib/app.svelte'
+  import { nettleseren_kan } from './lib/passkey'
   import { lag_hash, les_rute, SEKSJONER, seksjon_tekst } from './lib/rute'
   import { Sender } from './lib/sender.svelte'
-  import type { Meg, Oversikt } from './lib/typer'
+  import type { Meg, Oversikt, PasskeyRad } from './lib/typer'
+  import Bekreft from './komponenter/Bekreft.svelte'
   import Firmakort from './komponenter/Firmakort.svelte'
   import GiAdgang from './komponenter/GiAdgang.svelte'
+  import MinInnlogging from './komponenter/MinInnlogging.svelte'
   import Palett from './komponenter/Palett.svelte'
+  import PasskeyTilbud from './komponenter/PasskeyTilbud.svelte'
+  import Passkeyliste from './komponenter/Passkeyliste.svelte'
   import Personkort from './komponenter/Personkort.svelte'
   import Toaster from './komponenter/Toaster.svelte'
   import Firmaer from './visninger/Firmaer.svelte'
@@ -20,14 +25,17 @@
 
   // `api/meg` svarer 200 også uten sesjon, med `innlogget: false`, så
   // innloggingssiden gir ingen feil i nettleseren.
-  type MegSvar = Meg | { innlogget: false }
+  type MegSvar = Meg | { innlogget: false; passkey_mulig?: boolean }
 
   let lastet = $state(false)
+  let passkey_mulig = $state(false)
+  let vis_tilbud = $state(false)
   let hash = $state(window.location.hash || '#/')
   let varsler = $state(0)
 
   const rute = $derived(les_rute(hash))
   const super_admin = $derived(app.meg?.super_admin ?? false)
+  const admin = $derived(app.meg?.admin ?? false)
   // Tilgangsstyringen er bare for super admin.
   const seksjon = $derived(rute.seksjon === 'tilgang' && !super_admin ? 'start' : rute.seksjon)
   const meny = $derived(SEKSJONER.filter((s) => !s.super_admin || super_admin))
@@ -38,10 +46,28 @@
     try {
       const svar = await api.hent<MegSvar>('api/meg')
       app.meg = svar.innlogget ? svar : null
+      passkey_mulig = svar.passkey_mulig ?? false
     } catch {
       app.meg = null
     }
     lastet = true
+    await tilby_passkey()
+  }
+
+  // Etter innlogging med SMS: tilby passkey, med mindre personen har en eller
+  // har sagt «Ikke nå» den siste måneden.
+  async function tilby_passkey() {
+    vis_tilbud = false
+    const m = app.meg
+    if (!m || m.metode !== 'sms' || !m.passkey_mulig || !nettleseren_kan()) return
+    const senere = localStorage.getItem('kontakter-passkey-senere')
+    if (senere && Date.now() - new Date(senere).getTime() < 30 * 24 * 3600 * 1000) return
+    try {
+      const svar = await api.hent<{ passkeys: PasskeyRad[] }>('api/passkey')
+      vis_tilbud = svar.passkeys.length === 0
+    } catch {
+      vis_tilbud = false
+    }
   }
 
   const utlogging = new Sender()
@@ -63,7 +89,7 @@
   }
 
   function tast(e: KeyboardEvent) {
-    if (!app.meg) return
+    if (!app.meg?.admin) return
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault()
       app.palett = !app.palett
@@ -72,7 +98,7 @@
 
   $effect(() => {
     void app.versjon
-    if (!app.meg) return
+    if (!app.meg?.admin) return
     api
       .hent<Oversikt>('api/oversikt')
       .then((o) => (varsler = o.varsler))
@@ -86,8 +112,12 @@
       app.gi_adgang = null
     }
     window.addEventListener('hashchange', ved_hash)
+    ved_bekreft(() => app.be_om_bekreftelse())
     hent_meg()
-    return () => window.removeEventListener('hashchange', ved_hash)
+    return () => {
+      window.removeEventListener('hashchange', ved_hash)
+      ved_bekreft(null)
+    }
   })
 </script>
 
@@ -98,7 +128,14 @@
     <img class="k15-logo logo" src="kode15-app-logo.png" alt="KODE15" />
   </a>
   <h1 class="tittel">Kontakter</h1>
-  {#if app.meg}
+  {#if app.meg && !admin}
+    <div class="hoyre">
+      <button type="button" class="bruker navneknapp" onclick={() => (app.min_innlogging = true)}>{app.meg.navn}</button>
+      <button class="k15-btn k15-btn-secondary liten" type="button" disabled={utlogging.opptatt} onclick={logg_ut}>
+        Logg ut
+      </button>
+    </div>
+  {:else if app.meg}
     <nav class="meny" aria-label="Hovedmeny">
       {#each meny as s (s.seksjon)}
         <a href={lag_hash(s.seksjon)} class:aktiv={seksjon === s.seksjon} aria-current={seksjon === s.seksjon ? 'page' : undefined}>
@@ -111,7 +148,9 @@
       <button type="button" class="sokeknapp" onclick={() => (app.palett = true)} aria-label="Søk (Ctrl+K)">
         <span class="tekst">Søk …</span><kbd>Ctrl K</kbd>
       </button>
-      <span class="bruker">{app.meg.navn}{super_admin ? ' · super admin' : ''}</span>
+      <button type="button" class="bruker navneknapp" title="Min innlogging" onclick={() => (app.min_innlogging = true)}>
+        {app.meg.navn}{super_admin ? ' · super admin' : ''}
+      </button>
       <button
         class="k15-btn k15-btn-secondary liten"
         type="button"
@@ -129,8 +168,21 @@
   {#if !lastet}
     <p>Laster …</p>
   {:else if !app.meg}
-    <Innlogging ved_innlogget={hent_meg} />
+    <Innlogging ved_innlogget={hent_meg} {passkey_mulig} />
+  {:else if !admin}
+    <section class="k15-card bare-innlogget">
+      <span class="k15-kicker">KODE15</span>
+      <h2>Du er logget inn, {app.meg.navn}</h2>
+      <p>
+        Innloggingen gjelder tjenestene til KODE15. Du har ingen adminrolle, så du har ikke tilgang til selve
+        Kontakter.
+      </p>
+      <h3>Passkeys</h3>
+      <p class="svak">Logg inn med fingeravtrykk, ansikt eller PIN i stedet for kode på SMS.</p>
+      <Passkeyliste />
+    </section>
   {:else}
+    {#if vis_tilbud}<PasskeyTilbud onferdig={() => (vis_tilbud = false)} />{/if}
     <nav class="k15-smuler" aria-label="Brødsmuler">
       <a href="#/">Kontakter</a>
       {#if seksjon !== 'start'}
@@ -175,4 +227,30 @@
   {/if}
 </main>
 
+{#if app.meg && app.min_innlogging}
+  <MinInnlogging onlukk={() => (app.min_innlogging = false)} />
+{/if}
+{#if app.bekreft}
+  <Bekreft ferdig={app.bekreft} />
+{/if}
+
 <Toaster />
+
+<style>
+  .bare-innlogget {
+    max-width: 560px;
+    margin: 0 auto;
+  }
+  .bare-innlogget h3 {
+    margin: 18px 0 4px;
+  }
+  .navneknapp {
+    background: none;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    font: inherit;
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+  }
+</style>

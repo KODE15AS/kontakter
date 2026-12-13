@@ -158,7 +158,7 @@ async fn ukjent_nummer_får_likt_svar_og_ingen_kode() {
 }
 
 #[tokio::test]
-async fn inaktiv_admin_utløpt_firma_admin_og_gjest_får_ingen_kode_men_firma_admin_får() {
+async fn inaktiv_person_og_utløpt_rolle_får_ingen_kode_men_gjest_og_firma_admin_får() {
     let o = oppsett().await;
     lag_admin(&o.pool, "Inaktiv", "40000003").await.unwrap().unwrap();
     sqlx::query("update person set aktiv = false where mobil = '+4740000003'")
@@ -187,10 +187,40 @@ async fn inaktiv_admin_utløpt_firma_admin_og_gjest_får_ingen_kode_men_firma_ad
 
     assert_eq!(be_om_kode(&o, "40000003").await.svar.status, 200);
     assert_eq!(be_om_kode(&o, "40000004").await.svar.status, 200);
-    assert_eq!(be_om_kode(&o, "40000006").await.svar.status, 200);
     assert!(o.sms.fanget().is_empty());
+    // Kontakter er innloggingen for alle tjenestene, så gjesten får kode.
+    assert_eq!(be_om_kode(&o, "40000006").await.svar.status, 200);
     assert_eq!(be_om_kode(&o, "40000007").await.svar.status, 200);
-    assert_eq!(o.sms.fanget().len(), 1);
+    assert_eq!(o.sms.fanget().len(), 2);
+}
+
+#[tokio::test]
+async fn gjest_logger_inn_men_når_ikke_flaten_til_kontakter() {
+    let o = oppsett().await;
+    lag_admin(&o.pool, "Prøve Admin", "40000001").await.unwrap().unwrap();
+    sqlx::query(
+        "with p as (insert into person (navn, mobil) values ('Gjest', '+4740000006') returning id), \
+              f as (select id from firma where navn = 'KODE15 AS'), \
+              k as (insert into tilknytning (person_id, firma_id) select p.id, f.id from p, f) \
+         insert into tildeling (person_id, firma_id, rolle_id, gyldig_til) \
+         select p.id, f.id, r.id, now() + interval '1 hour' from p, f, rolle r where r.slug = 'gjest'",
+    )
+    .execute(&o.pool)
+    .await
+    .unwrap();
+    be_om_kode(&o, "40000006").await;
+    let kode = siste_kode(&o);
+    let cookie = set_cookie(&logg_inn(&o, "40000006", &kode).await).split(';').next().unwrap().to_string();
+
+    let meg: serde_json::Value = serde_json::from_slice(&hent_med_cookie(&o.ruter, "/api/meg", &cookie).await.kropp).unwrap();
+    assert_eq!(meg["innlogget"], true);
+    assert_eq!(meg["admin"], false);
+    for sti in ["/api/personer", "/api/firmaer", "/api/oversikt", "/api/logg", "/api/roller"] {
+        assert_eq!(hent_med_cookie(&o.ruter, sti, &cookie).await.status, 403, "GET {sti}");
+    }
+    assert_eq!(hent_med_cookie(&o.ruter, "/api/passkey", &cookie).await.status, 200);
+    let s = post_json(&o.ruter, "/api/utlogging", json!({}), &[("cookie", &cookie)], true).await;
+    assert_eq!(s.svar.status, 200);
 }
 
 #[tokio::test]
@@ -295,7 +325,7 @@ async fn meg_uten_sesjon_gir_200_med_innlogget_false_og_resten_gir_401() {
         assert_eq!(svar.status, 200, "api/meg med «{cookie}»");
         assert!(svar.innholdstype.starts_with("application/json"), "{}", svar.innholdstype);
         let json: serde_json::Value = serde_json::from_slice(&svar.kropp).unwrap();
-        assert_eq!(json, json!({ "innlogget": false }), "api/meg med «{cookie}»");
+        assert_eq!(json, json!({ "innlogget": false, "passkey_mulig": false }), "api/meg med «{cookie}»");
     }
 
     for sti in [
@@ -338,6 +368,35 @@ async fn meg_uten_sesjon_gir_200_med_innlogget_false_og_resten_gir_401() {
     // POST på api/meg finnes ikke, og krever fortsatt headeren.
     let s = post_json(&o.ruter, "/api/meg", json!({}), &[], false).await;
     assert_eq!(s.svar.status, 403);
+}
+
+/// Sesjonen gjelder fra roten, så den følger med til `oidc/` også, og den
+/// gamle kapselen på `/api` fjernes. Bak Ravnkodr er roten `/web/`.
+#[tokio::test]
+async fn cookie_gjelder_fra_roten_og_fjerner_den_gamle() {
+    let o = oppsett().await;
+    lag_admin(&o.pool, "Prøve Admin", "40000001").await.unwrap().unwrap();
+    be_om_kode(&o, "40000001").await;
+    let svar = logg_inn(&o, "40000001", &siste_kode(&o)).await;
+    let alle: Vec<&String> = svar.headere.iter().filter(|(k, _)| k == "set-cookie").map(|(_, v)| v).collect();
+    assert!(alle[0].contains("Path=/;") && !alle[0].contains("Max-Age=0"), "{alle:?}");
+    assert!(alle.iter().any(|c| c.contains("Path=/api;") && c.contains("Max-Age=0")), "{alle:?}");
+
+    be_om_kode(&o, "40000001").await;
+    let kode = siste_kode(&o);
+    let svar = post_json(&o.ruter, "/api/innlogging", json!({ "mobil": "40000001", "kode": kode }),
+        &[("x-forwarded-prefix", "/web")], true).await;
+    assert!(set_cookie(&svar).contains("Path=/web/;"), "{}", set_cookie(&svar));
+
+    let rot = |p: &str| {
+        let mut h = axum::http::HeaderMap::new();
+        h.insert("x-forwarded-prefix", p.parse().unwrap());
+        tjeneste::innlogging::rot(&h)
+    };
+    assert_eq!(rot("/web/"), "/web");
+    assert_eq!(rot("/../x"), "");
+    assert_eq!(rot("web"), "");
+    assert_eq!(rot("/a;b"), "");
 }
 
 #[tokio::test]

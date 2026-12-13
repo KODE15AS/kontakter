@@ -18,6 +18,10 @@ const VARIGHET_ANGRE_MS = 12000
 
 class App {
   meg = $state<Meg | null>(null)
+  /** Venter på at den innloggede bekrefter (passkey eller kode). */
+  bekreft = $state<((ok: boolean) => void) | null>(null)
+  /** Skuffen «Min innlogging» med passkeyene. */
+  min_innlogging = $state(false)
   toasts = $state<Toast[]>([])
   gi_adgang = $state<GiAdgang>(null)
   palett = $state(false)
@@ -33,6 +37,15 @@ class App {
     const id = this.neste++
     this.toasts = [...this.toasts, { id, tekst, signal, angre }]
     setTimeout(() => this.lukk(id), angre ? VARIGHET_ANGRE_MS : VARIGHET_MS)
+  }
+
+  be_om_bekreftelse(): Promise<boolean> {
+    return new Promise((ferdig) => {
+      this.bekreft = (ok: boolean) => {
+        this.bekreft = null
+        ferdig(ok)
+      }
+    })
   }
 
   lukk(id: number) {

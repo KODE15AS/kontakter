@@ -1,4 +1,30 @@
+import { readFileSync } from 'node:fs'
 import type { Locator, Page } from '@playwright/test'
+
+function koder(): string[] {
+  try {
+    return readFileSync('/prove-bilder/kontakter-prove.log', 'utf8')
+      .split('\n')
+      .filter((l) => l.includes('Engangskode for person'))
+  } catch {
+    return []
+  }
+}
+
+/** Ber om kode i skjemaet og logger inn med koden fra loggen til prøveutgaven. */
+export async function logg_inn_med_sms(page: Page, mobil: string) {
+  const for_ = koder().length
+  await page.getByLabel('Mobilnummer').fill(mobil)
+  await page.getByRole('button', { name: 'Send kode' }).click()
+  const start = Date.now()
+  while (koder().length <= for_) {
+    if (Date.now() - start > 15000) throw new Error('Fant ingen kode i loggen')
+    await page.waitForTimeout(200)
+  }
+  const kode = koder().at(-1)!.split(': ').at(-1)!.trim()
+  await page.getByLabel('Kode fra SMS').fill(kode)
+  await page.getByRole('button', { name: 'Logg inn', exact: true }).click()
+}
 
 /** Et oppdiktet nummer som er nytt for hver kjøring: 4001xxxx. */
 export function nytt_nummer(): string {

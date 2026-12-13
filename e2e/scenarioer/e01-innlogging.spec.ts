@@ -50,7 +50,7 @@ test('e01-innlogging', async ({ page }) => {
   await page.goto('./')
   const meg_svar = await meg
   expect(meg_svar.status()).toBe(200)
-  expect(await meg_svar.json()).toEqual({ innlogget: false })
+  expect(await meg_svar.json()).toMatchObject({ innlogget: false })
 
   await expect(page.getByRole('heading', { name: 'Kontakter' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Logg inn' })).toBeVisible()

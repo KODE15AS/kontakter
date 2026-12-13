@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test'
 import { samle_feil, toast } from './hjelp'
 
-// Super admin: ny rolle med sluttid, gruppene og rettighetene Drengene har
-// meldt inn.
+// Super admin: ny rolle med sluttid, gruppene og katalogen over rettigheter,
+// som forvaltes i Kontakter.
 test('e13-tilgang', async ({ page }) => {
   const feil = samle_feil(page)
   const navn = `Prøverolle ${Date.now()}`
@@ -25,6 +25,14 @@ test('e13-tilgang', async ({ page }) => {
 
   await page.getByRole('tab', { name: /Rettigheter/ }).click()
   await expect(page.getByText('kontakter:alt')).toBeVisible()
+  const slug = `port-${Date.now()}`
+  await page.getByRole('button', { name: 'Ny rettighet' }).click()
+  await page.getByLabel('Tjeneste (Drengr)').fill('nokkel')
+  await page.getByLabel('Kortnavn').fill(slug)
+  await page.getByLabel('Navn', { exact: true }).fill('Prøveporten')
+  await page.getByRole('button', { name: 'Lagre' }).click()
+  await expect(toast(page)).toContainText(`Rettigheten nokkel:${slug} er laget`)
+  await expect(page.getByText(`nokkel:${slug}`, { exact: true })).toBeVisible()
   await page.screenshot({ path: '/prove-bilder/e13-rettigheter.png', fullPage: true })
   expect(feil).toEqual([])
 })

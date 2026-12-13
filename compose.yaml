@@ -13,6 +13,8 @@ services:
       DATABASE_PASSORD_FIL: /run/secrets/postgres_pass
       GATEWAYAPI_TOKEN_FIL: /run/secrets/gatewayapi_token
       TJENESTE_TOKEN_FIL: /run/secrets/tjeneste_token
+      # Passkeyene gjelder alle tjenestene under kode15.app.
+      PASSKEY_RP_ID: kode15.app
     secrets:
       - postgres_pass
       - gatewayapi_token

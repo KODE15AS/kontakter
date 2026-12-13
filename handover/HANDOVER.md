@@ -144,6 +144,45 @@ Ikke i etappe 2: felles innlogging gjennom Nøkkel (SMS-koden er åpnet for
 firma-admin til da), sending av e-post (kanalen lagres og sendes til
 Nøkkel), lagrede visninger og redigering i tabellceller.
 
+## Passkey og identitetstilbyder (13.12.2026)
+
+Planen er `docs/planer-fremover/2026-12-13-innlogging-uten-sms.md`. Jørn sa
+ja til punkt 1 og 3 til 5, og nei til lengre sesjoner (punkt 2) inntil
+passkey er prøvd. Samtidig er retningen snudd: Kontakter er
+identitetstilbyderen og fasiten for tilgang. Kontakter sender ikke tilgang
+ut; tjenestene spør.
+
+Levert og prøvd i kode, sjekk og prøveutgave, og bygd i drift 13.12.2026
+(migreringen 0004 gikk).
+
+- [x] Passkey bundet til `kode15.app` (`PASSKEY_RP_ID` i `compose.yaml`).
+      Alle aktive personer med en rolle kan logge inn. Tilbud om passkey
+      etter innlogging med SMS, og «Min innlogging» for å se og fjerne dem.
+- [x] Bekreftelse på nytt (passkey eller SMS-kode) når innloggingen er
+      bekreftet for mer enn 15 minutter siden, før super admin gis eller
+      tas bort, før roller, grupper eller rettigheter endres, før et firma
+      settes inaktivt, og før en ny passkey legges til.
+- [x] Domenebundet SMS-kode (`@kontakter.kode15.app #123456`), så telefonen
+      kan fylle inn koden selv.
+- [x] OpenID Connect: oppsett, JWKS (ES256), authorize med PKCE, token,
+      userinfo og logout. Klienter med `tjeneste klient ny|liste|av`.
+- [x] Ingen utsending: `endret`-køen til Nøkkel er borte, og tjenestene
+      melder ikke inn rettigheter. Super admin lager rettighetene.
+- [x] Sesjonskapselen gjelder fra roten (`Path=/`, eller `/web/` bak
+      Ravnkodr), så den følger med til `oidc/`. Den gamle kapselen på
+      `/api` fjernes ved neste innlogging eller utlogging.
+- [x] Prøvene: Rust, vitest og 17 i Playwright, med passkey i en virtuell
+      autentikator (e15) og innlogging for en tjeneste (e16).
+
+Står igjen til brukeren:
+
+- [ ] Prøv passkey på telefon og PC mot https://kontakter.kode15.app.
+- [ ] Pekeren til `nokkel` (og andre tjenester) i
+      `2026-12-12-pekere-etappe-2.md`: innlogging med OIDC, og `sjekk` i
+      stedet for en kopi av tilgangen.
+- [ ] Bestem om sesjonene skal vare lenger (punkt 2 i planen), når passkey
+      er prøvd.
+
 ## Grenser
 
 - Kontakter er bare bruker av databasen sin. Containeren `postgres`, nettet
@@ -155,7 +194,9 @@ Nøkkel), lagrede visninger og redigering i tabellceller.
 - Loggen og Git har bare ID-er. Prøvedata er oppdiktet.
 - Kontakter varsler ikke når en rolle løper ut: den som leser registeret,
   får sluttiden og håndhever den selv.
-- Nøkkelinvitasjonen prøves ikke på nytt i bakgrunnen. Det gjør `endret`.
+- Nøkkelinvitasjonen prøves ikke på nytt i bakgrunnen.
+- Kontakter sender ikke tilgang ut. Tjenestene spør (`oidc/userinfo` eller
+  `api/tjeneste/sjekk`).
 - Kontakter sletter aldri noe fra Fiken. En koblet kontakt som er borte fra
   Fiken, gir et varsel.
 

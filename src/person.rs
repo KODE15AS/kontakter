@@ -306,9 +306,6 @@ pub async fn ny(
     };
     let person = person_json(&mut tx, &inn, id).await?;
     tx.commit().await?;
-    if gitt.is_some() {
-        t.meld_endret(id, Some(inn.person_id)).await;
-    }
     if gitt.as_ref().map(|g| g.fiken).unwrap_or(false) {
         t.vekk_fiken();
     }
@@ -433,10 +430,6 @@ pub async fn endre(
     }
     let svar = kort(&mut tx, &inn, id).await?;
     tx.commit().await?;
-    // Nøkkel får beskjed ved endret mobil, e-post eller aktiv, ikke ved navn.
-    if felter.contains(&"mobil") || felter.contains(&"epost") || aktiv_endret {
-        t.meld_endret(id, Some(inn.person_id)).await;
-    }
     Ok(Json(svar))
 }
 
@@ -513,6 +506,5 @@ pub async fn fjern_firma(
         json!({ "id": id, "fjernet": true })
     };
     tx.commit().await?;
-    t.meld_endret(id, Some(inn.person_id)).await;
     Ok(Json(svar))
 }

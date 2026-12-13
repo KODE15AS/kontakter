@@ -21,7 +21,16 @@ export function melding(x: unknown): string {
 
 type Metode = 'GET' | 'POST' | 'PUT'
 
-async function kall<T>(metode: Metode, sti: string, kropp?: unknown): Promise<T> {
+// De farligste handlingene svarer 403 med `bekreft: true` når innloggingen er
+// eldre enn 15 minutter. Da spør flaten om passkey eller kode, og kallet
+// prøves én gang til.
+let bekreft: (() => Promise<boolean>) | null = null
+
+export function ved_bekreft(f: (() => Promise<boolean>) | null) {
+  bekreft = f
+}
+
+async function kall<T>(metode: Metode, sti: string, kropp?: unknown, igjen = false): Promise<T> {
   const init: RequestInit = { method: metode, credentials: 'same-origin' }
   if (metode !== 'GET') {
     init.headers = { 'X-Kontakter': '1', 'Content-Type': 'application/json' }
@@ -40,6 +49,10 @@ async function kall<T>(metode: Metode, sti: string, kropp?: unknown): Promise<T>
     data = await svar.json()
   } catch {
     data = null
+  }
+
+  if (svar.status === 403 && !igjen && bekreft && (data as { bekreft?: unknown } | null)?.bekreft === true) {
+    if (await bekreft()) return kall<T>(metode, sti, kropp, true)
   }
 
   if (!svar.ok) {

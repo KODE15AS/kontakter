@@ -169,6 +169,7 @@ pub async fn gi_i(
     if !tilgang::kan_gi(&mut *conn, inn, firma_id, rolle_id).await? {
         return Err(Feil::forbudt("Du kan ikke gi denne rollen i dette firmaet"));
     }
+    bekreftet_for_super(&mut *conn, inn, rolle_id).await?;
     let na = Utc::now();
     let gyldig_til = beregn(valg, na, tid)?;
     if gyldig_til.is_none() && krever_sluttid {
@@ -251,7 +252,6 @@ pub async fn gi(
     let mut tx = t.db.begin().await?;
     let g = gi_i(&mut tx, &inn, person_id, firma_id, rolle_id, &valg, tid).await?;
     tx.commit().await?;
-    t.meld_endret(person_id, Some(inn.person_id)).await;
     if g.fiken {
         t.vekk_fiken();
     }
@@ -278,7 +278,22 @@ async fn last_tildeling(
     if !tilgang::kan_gi(&mut *conn, inn, rad.1, rad.2).await? {
         return Err(Feil::forbudt("Du kan ikke endre denne rollen i dette firmaet"));
     }
+    bekreftet_for_super(&mut *conn, inn, rad.2).await?;
     Ok(rad)
+}
+
+/// Å gi, endre eller ta super admin krever bekreftet innlogging.
+async fn bekreftet_for_super(conn: &mut PgConnection, inn: &Innlogget, rolle_id: i64) -> Result<(), Feil> {
+    let super_rolle: bool = sqlx::query_scalar(
+        "select exists (select 1 from rolle_rettighet where rolle_id = $1 and rettighet = 'kontakter:alt')",
+    )
+    .bind(rolle_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    if super_rolle {
+        inn.krev_bekreftet()?;
+    }
+    Ok(())
 }
 
 /// En tildeling som gir `kontakter:…`, kan ikke avsluttes av personen selv,
@@ -347,7 +362,6 @@ pub async fn endre(
     ror_person(&mut tx, person_id).await?;
     let svar = tildeling_json(&mut tx, id).await?;
     tx.commit().await?;
-    t.meld_endret(person_id, Some(inn.person_id)).await;
     Ok(Json(json!({
         "tildeling": svar,
         "forrige_gyldig_til": forrige.map(|d| d.to_rfc3339()),
@@ -385,7 +399,6 @@ pub async fn avslutt(
     ror_person(&mut tx, person_id).await?;
     let svar = tildeling_json(&mut tx, id).await?;
     tx.commit().await?;
-    t.meld_endret(person_id, Some(inn.person_id)).await;
     Ok(Json(json!({
         "tildeling": svar,
         "forrige_gyldig_til": forrige.map(|d| d.to_rfc3339()),
@@ -421,7 +434,6 @@ pub async fn angre(
     .await?;
     ror_person(&mut tx, person_id).await?;
     tx.commit().await?;
-    t.meld_endret(person_id, Some(inn.person_id)).await;
     Ok(Json(json!({ "angret": true })))
 }
 

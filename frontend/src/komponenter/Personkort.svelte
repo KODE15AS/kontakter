@@ -7,6 +7,7 @@
   import type { FirmaRad, Kanal, Person, Tildeling } from '../lib/typer'
   import Hurtigvalg from './Hurtigvalg.svelte'
   import Merke from './Merke.svelte'
+  import Passkeyliste from './Passkeyliste.svelte'
   import Skuff from './Skuff.svelte'
 
   let { id, onlukk }: { id: number; onlukk: () => void } = $props()
@@ -353,6 +354,13 @@
         </div>
       {/if}
     </section>
+
+    {#if app.meg?.super_admin}
+      <section class="blokk">
+        <h3>Passkeys</h3>
+        <Passkeyliste person={person.id} />
+      </section>
+    {/if}
 
     <section class="blokk">
       <h3>Nøkkel</h3>

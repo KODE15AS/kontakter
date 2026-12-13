@@ -18,6 +18,10 @@ services:
       - DATABASE_URL=postgres://kontakter:prove@kontakter-prove-db:5432/kontakter
       - BASE_URL=http://127.0.0.1:8001
       - COOKIE_SECURE=false
+      # Passkey krever https eller localhost. Nettleserprøven når tjenesten
+      # på http://localhost:8001 (se e2e/global-oppsett.ts).
+      - PASSKEY_RP_ID=localhost
+      - PASSKEY_ORIGIN=http://localhost:8001
       - SMS_AKTIV=false
       - GATEWAYAPI_TOKEN=
       - SMS_SENDER=

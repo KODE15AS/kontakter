@@ -8,7 +8,7 @@
   const FANER = [
     { id: 'roller', tittel: 'Roller', sub: 'Samlinger av rettigheter som gis til personer' },
     { id: 'grupper', tittel: 'Grupper', sub: 'Hvilke firmaer kan gi hvilke roller' },
-    { id: 'rettigheter', tittel: 'Rettigheter', sub: 'Det Drengene har meldt inn' },
+    { id: 'rettigheter', tittel: 'Rettigheter', sub: 'Det tjenestene kan gi adgang til' },
   ]
 
   const aktiv = $derived(FANER.some((f) => f.id === fane) ? fane! : 'roller')

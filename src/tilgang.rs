@@ -4,9 +4,16 @@
 //! (firma-admin) gjelder firmaene der personen har den. Reglene håndheves i
 //! hver rute med hjelperne her, ikke bare i flaten.
 
+use axum::http::StatusCode;
+use chrono::{DateTime, Duration, Utc};
+use serde_json::json;
 use sqlx::{PgConnection, PgPool};
 
 use crate::feil::Feil;
+
+/// Hvor lenge en innlogging eller bekreftelse gjelder for de farligste
+/// handlingene.
+pub const BEKREFTET_I_MINUTTER: i64 = 15;
 
 pub const ALT: &str = "kontakter:alt";
 pub const EGET_FIRMA: &str = "kontakter:eget-firma";
@@ -22,6 +29,10 @@ pub struct Innlogget {
     pub firmaer: Vec<i64>,
     /// Alle rettighetene som gjelder nå, fra alle tildelinger.
     pub rettigheter: Vec<String>,
+    /// `sms` eller `passkey`.
+    pub metode: String,
+    /// Siste innlogging eller bekreftelse i denne sesjonen.
+    pub bekreftet: DateTime<Utc>,
 }
 
 impl Innlogget {
@@ -46,6 +57,23 @@ impl Innlogget {
         }
     }
 
+    /// Super admin eller firma-admin: når flaten og API-et for Kontakter.
+    pub fn admin(&self) -> bool {
+        self.super_admin || !self.firmaer.is_empty()
+    }
+
+    /// De farligste handlingene krever at innloggingen er bekreftet de siste
+    /// 15 minuttene. Svaret 403 har `bekreft: true`, så flaten kan spørre om
+    /// passkey eller kode og prøve igjen.
+    pub fn krev_bekreftet(&self) -> Result<(), Feil> {
+        if Utc::now() - self.bekreftet <= Duration::minutes(BEKREFTET_I_MINUTTER) {
+            Ok(())
+        } else {
+            Err(Feil::ny(StatusCode::FORBIDDEN, "Bekreft at det er deg før du gjør dette")
+                .med(json!({ "bekreft": true })))
+        }
+    }
+
     pub fn krev_super(&self) -> Result<(), Feil> {
         if self.super_admin {
             Ok(())
@@ -55,9 +83,11 @@ impl Innlogget {
     }
 }
 
-/// Spørringen som avgjør om en person får logge inn i Kontakter.
-pub const KAN_LOGGE_INN: &str = "exists (select 1 from gjeldende_rettighet g \
-    where g.person_id = p.id and g.rettighet in ('kontakter:alt', 'kontakter:eget-firma'))";
+/// Spørringen som avgjør om en person får logge inn: en rolle i et aktivt
+/// firma som gjelder nå. Flaten krever i tillegg adminrolle (`admin`).
+pub const KAN_LOGGE_INN: &str = "exists (select 1 from tildeling t \
+    join firma f on f.id = t.firma_id and f.aktiv \
+    where t.person_id = p.id and (t.gyldig_til is null or t.gyldig_til > now()))";
 
 /// Fyller inn rettighetene og firmaene for en person som er funnet.
 pub async fn last(
@@ -91,6 +121,8 @@ pub async fn last(
         super_admin: rettigheter.iter().any(|r| r == ALT),
         firmaer,
         rettigheter,
+        metode: "sms".to_string(),
+        bekreftet: Utc::now(),
     })
 }
 
