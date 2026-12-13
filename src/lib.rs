@@ -8,6 +8,7 @@ pub mod fiken;
 pub mod firma;
 pub mod hendelse;
 pub mod innlogging;
+pub mod innstilling;
 pub mod konfig;
 pub mod liksom_nokkel;
 pub mod liksom_regnskapssjef;
@@ -134,6 +135,8 @@ pub fn app(tilstand: Tilstand) -> Router {
         .route("/api/kode", post(innlogging::kode))
         .route("/api/innlogging", post(innlogging::logg_inn))
         .route("/api/utlogging", post(innlogging::logg_ut))
+        .route("/api/utlogging/alle", post(innlogging::logg_ut_alle))
+        .route("/api/innstillinger", get(innstilling::hent).put(innstilling::endre))
         .route("/api/meg", get(innlogging::meg))
         .route("/api/bekreft", post(innlogging::bekreft))
         .route("/api/bekreft/kode", post(innlogging::bekreft_kode))
@@ -154,6 +157,7 @@ pub fn app(tilstand: Tilstand) -> Router {
         .route("/api/personer/{id}/firmaer", post(person::legg_til_firma))
         .route("/api/personer/{id}/firmaer/{firma}/fjern", post(person::fjern_firma))
         .route("/api/personer/{id}/invitasjon", post(nokkel::send_invitasjon))
+        .route("/api/personer/{id}/logg-ut", post(innlogging::logg_ut_person))
         .route("/api/tildelinger", post(tildeling::gi))
         .route("/api/tildelinger/{id}/endre", post(tildeling::endre))
         .route("/api/tildelinger/{id}/avslutt", post(tildeling::avslutt))
@@ -169,6 +173,7 @@ pub fn app(tilstand: Tilstand) -> Router {
         .route("/api/fiken/synk", post(fiken::synk_na))
         .route("/api/logg", get(hendelse::liste))
         .route("/api/tjeneste/sjekk", get(tjeneste_api::sjekk))
+        .route("/api/tjeneste/innstillinger", get(innstilling::for_tjeneste))
         .route("/api/tjeneste/rettigheter/{drengr}", get(tjeneste_api::katalog))
         .route("/api/tjeneste/personer/{id}", get(tjeneste_api::person))
         .route("/.well-known/openid-configuration", get(oidc::oppsett))

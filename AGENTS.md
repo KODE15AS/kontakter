@@ -17,6 +17,19 @@ Kontakt database og struktur for registrering av admin av lokaler og tjenester i
   Rør ikke `postgres`, `postgres-nett` eller `postgres-data`, og skriv aldri
   ut `DATABASE_URL`.
 
+## Identitetstilbyderen
+
+Kontakter er identitetstilbyderen for KODE15 og fasiten for tilgang. Andre
+Drengir logger inn gjennom Kontakter, logger ut via Kontakter og spør
+Kontakter om tilgang. Kontakter sender aldri tilgang ut.
+
+- **Veiledningen** for Drengir er `docs/koble-til-kontakter.md`. Den som
+  endrer innloggingen, rollene, OIDC eller `api/tjeneste/…`, oppdaterer
+  den i samme commit.
+- **Grenser:** lokaler, leie, møterom og besøkende hører til Drengr'en
+  `booking`, ikke Kontakter. Det trådløse nettet (Omada) holdes utenfor.
+- **Ord:** én Drengr, flere Drengir, Drengr'ene.
+
 ## Websiden
 
 Tjenesten svarer på port 8000 (`EXPOSE` i `Dockerfile`). Websiden bygges fra

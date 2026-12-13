@@ -1,0 +1,117 @@
+# Koble en Drengr til Kontakter
+
+Fasit for alle Drengir som har personer som brukere. Den som endrer
+innloggingen, rollene eller tjeneste-API-et i Kontakter, oppdaterer denne
+fila i samme commit.
+
+## 1. Hva Kontakter eier
+
+Kontakter er identitetstilbyderen for KODE15 og fasiten for tilgang:
+personer, firmaer, roller, rettigheter og innloggingen (passkey og kode på
+SMS). Jørn besluttet dette 13.12.2026.
+
+- En Drengr har ingen egne brukere og ingen kopi av hvem som har tilgang.
+- Kontakter sender aldri tilgang ut. Drengr'en spør når den trenger svaret.
+- En person som er logget inn i Kontakter, kommer inn i alle Drengir og
+  kan gjøre det rollene hens tillater, uten ny innlogging.
+
+Utenfor Kontakter: det trådløse nettet (Omada-passord) og kall mellom
+maskiner uten person (de bruker tjenestetokenet, punkt 5).
+
+## 2. Rettigheter
+
+En rettighet heter `<drengr>:<slug>`, for eksempel `nokkel:port`. Drengr'en
+melder dem ikke inn selv. Den ber super admin lage dem i Kontakter under
+Tilgangsstyring → Rettigheter, og super admin legger dem i roller (for
+eksempel «gjest»). Begrensningen ligger i rollen: en gjest får en kort
+tildeling med sluttid og bare rettighetene rollen har.
+
+Katalogen for Drengr'en kan leses med
+`GET api/tjeneste/rettigheter/<drengr>`:
+
+```json
+{ "rettigheter": [ { "slug": "nokkel:port", "navn": "Hovedporten", "aktiv": true } ] }
+```
+
+## 3. Innlogging (OpenID Connect)
+
+Vanlig OIDC med kode og PKCE (S256). Et ferdig OIDC-bibliotek kan brukes
+uten tilpasning.
+
+- Oppsett: `https://kontakter.kode15.app/.well-known/openid-configuration`
+- Utsteder (`iss`): `https://kontakter.kode15.app`
+- ID-tokenet er signert med ES256. Nøklene ligger på `oidc/jwks`, og
+  Drengr'en velger nøkkel etter `kid`, så nøkkelen kan byttes uten at noen
+  Drengr endres.
+- Scope: `openid`, og eventuelt `profile`, `email` og `phone`. `sub` er
+  person-ID-en i Kontakter.
+- ID-tokenet sier hvem personen er, aldri hva hen har tilgang til. Tilgangen
+  hentes fra `oidc/userinfo` med tilgangstokenet (gyldig i 1 time):
+
+```json
+{ "sub": "12", "name": "Kari Fjord", "phone_number": "+4740000101",
+  "firmaer": [ { "id": 3, "navn": "Fjordlys Design AS",
+                 "roller": [ { "slug": "gjest", "navn": "Gjest", "gyldig_til": "2026-12-14T16:00:00Z" } ] } ],
+  "rettigheter": [ { "rettighet": "nokkel:port", "gyldig_til": "2026-12-14T16:00:00Z" } ] }
+```
+
+`gyldig_til` er `null` når tildelingen ikke har sluttid. Drengr'en
+håndhever sluttiden selv.
+
+Drengr'en blir klient slik, på raven:
+
+    docker exec -i kontakter tjeneste klient ny <drengr> "<Navn>" \
+      https://<drengr>.kode15.app/oidc/tilbake --hemmelighet-fra-stdin
+
+Hemmeligheten (minst 32 tegn) leses fra stdin og legges i Bitvordr hos
+Drengr'en. `tjeneste klient liste` viser klientene, og
+`tjeneste klient av <id>` slår en av.
+
+## 4. Hvor lenge et svar gjelder, og utlogging
+
+- **Spør igjen.** En Drengr kan stole på et svar fra Kontakter (egen økt
+  eller hurtigbuffer) i så mange sekunder som `kode15_sjekk_sekunder` i
+  OIDC-oppsettet, eller `sjekk_sekunder` i `api/tjeneste/innstillinger`.
+  Standard er 5 minutter. Super admin endrer det under
+  Tilgangsstyring → Innstillinger, og det gjelder alle Drengir. Etter det
+  spør Drengr'en igjen (`oidc/userinfo` eller `api/tjeneste/sjekk`). Slik
+  faller en sperret person ut innen den tiden.
+- **Logg ut.** Hver Drengr har en «Logg ut»-knapp, og den går alltid via
+  Kontakter:
+  `https://kontakter.kode15.app/oidc/logout?client_id=<drengr>&post_logout_redirect_uri=<registrert adresse>`.
+  Avslutter Drengr'en bare sin egen økt, er personen fortsatt logget inn i
+  Kontakter og kommer rett inn igjen.
+- **Logg ut overalt.** Personen kan logge ut alle enhetene sine under
+  «Min innlogging», og super admin kan gjøre det fra personkortet. Da
+  slutter øktene i Kontakter og tilgangstokenene til Drengr'ene med en
+  gang. Drengr'ens egen økt faller ut ved neste spørsmål.
+- **Når Kontakter ikke svarer:** bruk det siste svaret høyst
+  `sjekk_sekunder`, og avvis etter det. Er en Drengr nødt til å virke uten
+  Kontakter, for eksempel en dør, beslutter Jørn regelen for den Drengr'en.
+
+## 5. Kall uten innlogget person (tjenestetokenet)
+
+Med det felles tjenestetokenet (`Authorization: Bearer`, under `shared` i
+Bitvordr):
+
+- `GET api/tjeneste/sjekk?person=12&rettighet=nokkel:port` gir
+  `{ "tillatt": true, "gyldig_til": "2026-12-14T16:00:00Z" }`.
+- `GET api/tjeneste/personer/{id}` gir `{ "hentet": "…", "person": {…} }`,
+  med samme firmaer, roller og rettigheter som `oidc/userinfo`.
+- `GET api/tjeneste/rettigheter/<drengr>` gir katalogen (punkt 2).
+- `GET api/tjeneste/innstillinger` gir
+  `{ "sjekk_minutter": 5, "sjekk_sekunder": 300 }`.
+
+Øst-Vest (norm «rutr»): kallene går til `http://kontakter.rutr.kode15.app`
+når rutr-inngangen er bygget. Til da `http://kontakter:8000` på
+`drengr-nett`.
+
+## 6. Sjekkliste for en ny Drengr
+
+1. Be super admin lage rettighetene `<drengr>:<slug>` og legge dem i roller.
+2. Registrer klienten med `tjeneste klient ny`, og legg hemmeligheten i
+   Bitvordr.
+3. Logg inn med OIDC (kode og PKCE), og hent tilgangen fra `oidc/userinfo`.
+4. Spør igjen etter `sjekk_sekunder`, og håndhev `gyldig_til`.
+5. «Logg ut» går til `oidc/logout`.
+6. Ingen egne brukere, passord eller kopier av tilgang.

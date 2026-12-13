@@ -300,6 +300,56 @@ pub async fn logg_ut(
     Ok(svar)
 }
 
+/// Avslutter alle øktene til personen, og tokenene og kodene Drengir har
+/// fått for hen. Gir antall økter.
+pub async fn logg_ut_overalt(db: &PgPool, person_id: i64, utfort_av: i64) -> Result<u64, Feil> {
+    let mut tx = db.begin().await?;
+    let okter = sqlx::query("delete from sesjon where person_id = $1")
+        .bind(person_id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    for tabell in ["tilgangstoken", "autorisasjonskode"] {
+        sqlx::query(&format!("delete from {tabell} where person_id = $1"))
+            .bind(person_id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    hendelse::skriv(&mut *tx, Some(utfort_av), "utlogging.overalt", Some(&format!("person:{person_id}")),
+        None, Some(json!({ "okter": okter }))).await?;
+    tx.commit().await?;
+    Ok(okter)
+}
+
+/// `POST api/utlogging/alle`: logger ut på alle enhetene, også denne.
+pub async fn logg_ut_alle(
+    State(t): State<Tilstand>,
+    Extension(inn): Extension<Innlogget>,
+    headere: HeaderMap,
+) -> Result<Response, Feil> {
+    let okter = logg_ut_overalt(&t.db, inn.person_id, inn.person_id).await?;
+    let mut svar = Json(json!({ "melding": "Du er logget ut på alle enheter", "okter": okter })).into_response();
+    sett_sesjon(&mut svar, "", t.cookie_secure, &headere);
+    Ok(svar)
+}
+
+/// `POST api/personer/{id}/logg-ut` (super admin): for en mistet telefon.
+pub async fn logg_ut_person(
+    State(t): State<Tilstand>,
+    Extension(inn): Extension<Innlogget>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> Result<Json<Value>, Feil> {
+    inn.krev_super()?;
+    let id = crate::feil::id_fra(&id)?;
+    let finnes: Option<i64> = sqlx::query_scalar("select id from person where id = $1")
+        .bind(id)
+        .fetch_optional(&t.db)
+        .await?;
+    finnes.ok_or_else(|| Feil::ny(StatusCode::NOT_FOUND, "Personen finnes ikke"))?;
+    let okter = logg_ut_overalt(&t.db, id, inn.person_id).await?;
+    Ok(Json(json!({ "melding": "Personen er logget ut overalt", "okter": okter })))
+}
+
 /// Hvem som er logget inn. Flaten spør før innloggingen, så svaret er 200
 /// også uten gyldig sesjon: `{"innlogget": false}`. Det gir ingen feil i
 /// nettleseren. Alle andre beskyttede ruter gir fortsatt 401.

@@ -192,6 +192,41 @@ Står igjen til brukeren:
 - [ ] Bestem om sesjonene skal vare lenger (punkt 2 i planen), når passkey
       er prøvd.
 
+## Gjennomgangen av veien videre (13.12.2026)
+
+Jørn gikk gjennom forslagene for hva som bygges videre, punkt for punkt.
+
+Innloggingen i Kontakter:
+
+- Ett felles tjenestetoken (`shared` i Bitvordr), ikke ett per Drengr.
+- [x] «Logg ut alle enheter» under «Min innlogging», og «Logg ut overalt»
+      for super admin på personkortet. Avslutter øktene og tilgangstokenene
+      med en gang (`api/utlogging/alle`, `api/personer/{id}/logg-ut`).
+- [x] Hvor ofte Drengir spør er en innstilling i Kontakter, satt av super
+      admin under Tilgangsstyring → Innstillinger (1–60 minutter, standard
+      5). Drengr'ene leser den i OIDC-oppsettet (`kode15_sjekk_sekunder`)
+      og i `api/tjeneste/innstillinger` (migreringen 0005).
+- [x] «Logg ut» i hver Drengr går alltid via Kontakter (`oidc/logout`).
+- Ingen krav til innlogging per rettighet: begrensningen ligger i rollen
+  (for eksempel «gjest» med kort sluttid).
+- Gjennomgang av tilganger venter til alt annet er på plass.
+- Rotering av nøkler diskuteres senere. Grunnlaget er klart: nøklene har
+  `kid`, og JWKS kan ha flere samtidig.
+
+Drengir:
+
+- `nokkel` kobles på Kontakter etter `docs/koble-til-kontakter.md`.
+- Det trådløse nettet (`fortigate`, `WifiOmada`) holdes utenfor Kontakter.
+- `kodelader`, `kontor-ventilasjon`, `epost`, `sikkerhetssjef` og
+  `regnskapssjef` er egne utviklingsspor. De leser
+  `docs/koble-til-kontakter.md` for å finne ut hvordan de kobler seg på.
+- Lokaler, leie, møterom og besøkende blir en ny Drengr, `booking`, med
+  eget utviklingsspor.
+
+- [x] `docs/koble-til-kontakter.md` er fasiten for Drengir.
+- [ ] Pekeren til `raven-platform` om norm «innlogging»
+      (`raven-platform/handover/2026-12-13-peker-fra-kontakter-innlogging.md`).
+
 ## Grenser
 
 - Kontakter er bare bruker av databasen sin. Containeren `postgres`, nettet

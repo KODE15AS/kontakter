@@ -131,6 +131,8 @@ pub async fn oppsett(State(t): State<Tilstand>) -> Result<Json<Value>, Feil> {
         "code_challenge_methods_supported": ["S256"],
         "claims_supported": ["sub", "name", "email", "phone_number", "auth_time", "amr", "nonce"],
         "authorization_response_iss_parameter_supported": true,
+        // KODE15: hvor lenge en Drengr kan stole på et svar før den spør igjen.
+        "kode15_sjekk_sekunder": crate::innstilling::sjekk_minutter(&t.db).await? * 60,
     })))
 }
 

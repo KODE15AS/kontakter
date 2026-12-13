@@ -29,6 +29,22 @@
   let kanal = $state<Kanal>('sms')
   const sender = new Sender()
 
+  let logg_ut_sikker = $state(false)
+
+  async function logg_ut_overalt() {
+    if (!person) return
+    const id = person.id
+    await sender.send(async () => {
+      try {
+        await api.post(`api/personer/${id}/logg-ut`)
+        logg_ut_sikker = false
+        app.toast('Personen er logget ut overalt')
+      } catch (x) {
+        app.toast(melding(x), 'feil')
+      }
+    })
+  }
+
   const felt = $derived(felt_for(skjemafeil))
   const lopende = $derived((person?.tildelinger ?? []).filter((t) => t.lopende))
   const utlopte = $derived((person?.tildelinger ?? []).filter((t) => !t.lopende))
@@ -359,6 +375,24 @@
       <section class="blokk">
         <h3>Passkeys</h3>
         <Passkeyliste person={person.id} />
+      </section>
+      <section class="blokk">
+        <h3>Innlogging</h3>
+        <p class="svak">For en mistet telefon: avslutter alle innloggingene til personen, i alle tjenestene.</p>
+        {#if !logg_ut_sikker}
+          <button type="button" class="k15-btn k15-btn-secondary liten" onclick={() => (logg_ut_sikker = true)}>
+            Logg ut overalt
+          </button>
+        {:else}
+          <div class="knapper">
+            <button type="button" class="k15-btn k15-btn-primary liten" disabled={sender.opptatt} onclick={logg_ut_overalt}>
+              Ja, logg ut {person.navn}
+            </button>
+            <button type="button" class="k15-btn k15-btn-secondary liten" onclick={() => (logg_ut_sikker = false)}>
+              Avbryt
+            </button>
+          </div>
+        {/if}
       </section>
     {/if}
 

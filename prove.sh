@@ -69,9 +69,11 @@ TEKST
     docker exec kontakter-prove tjeneste admin "Nettleser Admin" 40000002 >/dev/null 2>&1 || true
     # Og en til for det globale oppsettet (scenarioene gjenbruker sesjonen).
     docker exec kontakter-prove tjeneste admin "Nettleser Admin" 40000003 >/dev/null 2>&1 || true
-    # Egne admins for passkey (e15) og innlogging gjennom Kontakter (e16).
+    # Egne admins for passkey (e15), innlogging gjennom Kontakter (e16) og
+    # utlogging overalt (e17).
     docker exec kontakter-prove tjeneste admin "Passkey Admin" 40000004 >/dev/null 2>&1 || true
     docker exec kontakter-prove tjeneste admin "Tjeneste Admin" 40000005 >/dev/null 2>&1 || true
+    docker exec kontakter-prove tjeneste admin "Utlogging Admin" 40000006 >/dev/null 2>&1 || true
     echo prove-klient-hemmelighet-0123456789abcdef | docker exec -i kontakter-prove \
       tjeneste klient ny prove "Prøvetjeneste" https://tjeneste.prove/tilbake --hemmelighet-fra-stdin >/dev/null
     docker logs -f kontakter-prove >prove-bilder/kontakter-prove.log 2>&1 &

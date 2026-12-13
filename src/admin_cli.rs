@@ -149,7 +149,7 @@ pub async fn lag_admin(
     Ok(Ok((person, firma)))
 }
 
-pub const TABELLER: [&str; 22] = [
+pub const TABELLER: [&str; 23] = [
     "firma",
     "person",
     "tilknytning",
@@ -172,6 +172,7 @@ pub const TABELLER: [&str; 22] = [
     "signeringsnokkel",
     "autorisasjonskode",
     "tilgangstoken",
+    "innstilling",
 ];
 
 /// Skriver tabellene, migreringene som er kjørt, og antall rader per tabell.
