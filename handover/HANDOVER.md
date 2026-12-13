@@ -100,7 +100,9 @@ spesifikasjonen er Rev 2. Etappe 2 er en start: nye tjenester for
 leietagerne kobles på ved at de melder inn rettighetene sine, uten nye
 tabeller i Kontakter.
 
-Levert og prøvd i kode, sjekk og prøveutgave (12.12.2026), ikke i drift:
+Levert og prøvd i kode, sjekk og prøveutgave (12.12.2026). Bygd i drift
+13.12.2026 med ja fra brukeren. Migreringen 0003 gikk, og Jørn Watvedt er
+super admin.
 
 - [x] Skjema og overføring fra etappe 1 (`migrations/0003_etappe_2.sql`):
       admin i KODE15 AS blir super admin, andre admin blir firma-admin,
@@ -127,11 +129,10 @@ Levert og prøvd i kode, sjekk og prøveutgave (12.12.2026), ikke i drift:
 
 Står igjen til brukeren:
 
-- [ ] Se over prøveutgaven (`bash prove.sh opp`, http://127.0.0.1:8001)
-      og bildene i `prove-bilder/`.
-- [ ] Ja til å bygge i drift med `bygg`. Migreringen 0003 kjører da mot
-      databasen `kontakter` og overfører dataene fra etappe 1. Sjekk at
-      natt-backupen i Drengen `postgres` er fersk først.
+- [x] Ja til å bygge i drift (13.12.2026). Natt-backupen fra samme dag
+      var fersk.
+- [ ] Se over flaten på https://kontakter.kode15.app. Prøveutgaven på
+      `127.0.0.1:8001` nås bare fra raven, ikke fra PC-en.
 - [ ] Pekerne i `2026-12-12-pekere-etappe-2.md` til `regnskapssjef` og
       `nokkel`.
 - [ ] `REGNSKAPSSJEF_URL` i `.env` og tokenet i Bitvordr
