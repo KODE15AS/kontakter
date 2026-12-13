@@ -101,6 +101,7 @@ async fn tjener() -> ExitCode {
     if let (Some(url), Some(token)) = (&konfig.regnskapssjef_url, &konfig.regnskapssjef_token) {
         tilstand.fiken = Some(tjeneste::fiken::Regnskapssjef::ny(url, token));
     }
+    tilstand.sms_domene = konfig.sms_domene;
     tilstand.utsteder = konfig.base_url.as_deref().map(|u| u.trim_end_matches('/').to_string());
     if let Some(rp_id) = &konfig.passkey_rp_id {
         match konfig.passkey_origin.as_deref().or(konfig.base_url.as_deref()) {

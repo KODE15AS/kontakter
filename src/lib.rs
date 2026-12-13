@@ -61,6 +61,8 @@ pub struct Tilstand {
     pub webauthn: Option<Arc<webauthn_rs::Webauthn>>,
     /// Utstederen for OIDC (`BASE_URL` uten `/` til slutt). `None` stenger OIDC.
     pub utsteder: Option<String>,
+    /// Linja `@vert #kode` sist i SMS-koden (`SMS_DOMENE=true`).
+    pub sms_domene: bool,
 }
 
 impl Tilstand {
@@ -77,6 +79,7 @@ impl Tilstand {
             fiken_las: Arc::new(Mutex::new(())),
             webauthn: None,
             utsteder: None,
+            sms_domene: false,
         }
     }
 

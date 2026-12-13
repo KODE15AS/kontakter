@@ -19,6 +19,9 @@ pub struct Konfig {
     pub passkey_rp_id: Option<String>,
     /// Adressen nettleseren bruker. Mangler den, brukes `BASE_URL`.
     pub passkey_origin: Option<String>,
+    /// SMS-koden får linja `@vert #kode`. Av til den er prøvd hos
+    /// operatørene: SMS med domenenavn kan stoppes.
+    pub sms_domene: bool,
 }
 
 fn valgfri(navn: &str) -> Option<String> {
@@ -80,6 +83,7 @@ impl Konfig {
             regnskapssjef_token: hemmelighet("REGNSKAPSSJEF_TOKEN")?,
             passkey_rp_id: valgfri("PASSKEY_RP_ID"),
             passkey_origin: valgfri("PASSKEY_ORIGIN"),
+            sms_domene: valgfri("SMS_DOMENE").as_deref() == Some("true"),
         })
     }
 }
@@ -92,6 +96,7 @@ impl fmt::Debug for Konfig {
             .field("base_url", &self.base_url)
             .field("cookie_secure", &self.cookie_secure)
             .field("sms_aktiv", &self.sms_aktiv)
+            .field("sms_domene", &self.sms_domene)
             .field("gatewayapi_token_satt", &self.gatewayapi_token.is_some())
             .field("sms_sender_satt", &self.sms_sender.is_some())
             .field("tjeneste_token_satt", &self.tjeneste_token.is_some())

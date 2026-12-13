@@ -362,11 +362,24 @@ async fn de_farligste_handlingene_krever_bekreftelse_med_ny_kode() {
 
 #[tokio::test]
 async fn sms_koden_får_linja_for_utfylling_med_https() {
-    let o = oppsett_med(|t| t.utsteder = Some(UTSTEDER.to_string())).await;
+    let o = oppsett_med(|t| {
+        t.utsteder = Some(UTSTEDER.to_string());
+        t.sms_domene = true;
+    })
+    .await;
     o.post("/api/bekreft/kode", json!({})).await;
     let (_, tekst) = o.tilstand.sms.fanget().last().cloned().unwrap();
     let kode: String = tekst.chars().filter(|c| c.is_ascii_digit()).take(6).collect();
     assert!(tekst.ends_with(&format!("\n\n@kontakter.kode15.app #{kode}")), "{tekst}");
+}
+
+#[tokio::test]
+async fn sms_koden_er_uten_linja_når_sms_domene_er_av() {
+    let o = oppsett_med(|t| t.utsteder = Some(UTSTEDER.to_string())).await;
+    o.post("/api/bekreft/kode", json!({})).await;
+    let (_, tekst) = o.tilstand.sms.fanget().last().cloned().unwrap();
+    assert!(!tekst.contains('@'), "{tekst}");
+    assert!(tekst.ends_with("Den gjelder i 10 minutter."), "{tekst}");
 }
 
 // --- Passkey ------------------------------------------------------------------------------

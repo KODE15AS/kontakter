@@ -155,6 +155,7 @@ async fn send_kode(t: &Tilstand, person_id: i64, mobil: &str) -> Result<(), Feil
     let vert = t
         .utsteder
         .as_deref()
+        .filter(|_| t.sms_domene)
         .and_then(|u| url::Url::parse(u).ok())
         .filter(|u| u.scheme() == "https")
         .and_then(|u| u.host_str().map(str::to_string));
