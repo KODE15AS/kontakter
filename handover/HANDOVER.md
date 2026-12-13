@@ -77,14 +77,17 @@ oppfylt. Resten venter på Nøkkel og på normen «innlogging».
   `kontakter/tjeneste`. Flyttingen gjøres når den første leseren
   (Nøkkel) kobles på: nytt par under `shared`, levert til begge, og
   stien i `compose.yaml` endres.
-- **Felles innlogging** (Jørn 11.12.2026, pekere fra `bitvordr` til
-  `raven-platform` og `nokkel`): `nokkel` eier innloggingen, Kontakter
-  eier personer og roller. Når normen «innlogging» er vedtatt og i drift:
-  - [ ] Rollen «super admin» i Kontakter. Tildeling logges og varsles til
-        Sikkerhetssjefen. Første bruker er Bitvordr.
-  - [ ] Nøkkel henter personer og roller fra Kontakter i stedet for fra
-        Fiken gjennom Regnskapssjefen.
-  - [ ] Innloggingen med SMS-kode i Kontakter pensjoneres.
+- **Felles innlogging:** erstattet 13.12.2026. Jørn besluttet at
+  Kontakter er identitetstilbyderen og fasiten for tilgang (se «Passkey
+  og identitetstilbyder» under). Planen fra 11.12.2026 om at `nokkel` eier
+  innloggingen gjelder ikke lenger. SMS-koden i Kontakter blir værende som
+  reserve for passkey. Står igjen:
+  - [x] Rollen «super admin» i Kontakter (etappe 2).
+  - [ ] Tildeling av super admin varsles til Sikkerhetssjefen, når den
+        finnes.
+  - [ ] Nøkkel logger inn gjennom Kontakter (OIDC) og spør om tilgang,
+        i stedet for å hente personer fra Fiken.
+  - [ ] Normen «innlogging» i `raven-platform` skrives etter dette.
 - [ ] Planen `docs/planer-fremover/2026-12-09-kontakter-etappe-1.md`
       slettes av brukeren i Ravnkodr.
 - [ ] Det delte GatewayAPI-tokenet til `nokkel` og `kodelader`
@@ -176,7 +179,13 @@ Levert og prøvd i kode, sjekk og prøveutgave, og bygd i drift 13.12.2026
 
 Står igjen til brukeren:
 
-- [ ] Prøv passkey på telefon og PC mot https://kontakter.kode15.app.
+- [x] Passkey prøvd og lagret på PC (Windows, Google Passordlagring),
+      13.12.2026. SMS-koden går uten linja `@vert #kode`
+      (`SMS_DOMENE` er av), fordi den ikke kom fram med linja.
+- [ ] Passkey på telefonen.
+- [ ] Norm «rutr» (`2026-12-13-peker-fra-raven-platform-rutr.md`):
+      tjenestene når `api/tjeneste/*` på `http://kontakter.rutr.kode15.app`
+      når `rutr-gateway` er bygget. Pekeren til Nøkkel oppdateres da.
 - [ ] Pekeren til `nokkel` (og andre tjenester) i
       `2026-12-12-pekere-etappe-2.md`: innlogging med OIDC, og `sjekk` i
       stedet for en kopi av tilgangen.
