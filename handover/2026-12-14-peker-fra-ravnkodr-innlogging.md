@@ -2,6 +2,11 @@
 
 Dato: 2026-12-14. Fra: `ravnkodr` (Jørn). Til: kontakter.
 
+> **På vent (Jørn 14.12.2026).** Arbeidet med innlogging i Ravnkodr er
+> stoppet inntil videre. Bygg ingenting av dette for Ravnkodr før Jørn
+> sier fra. Punkt 3 (invitasjon) er Jørns egen beslutning for Kontakter,
+> og han avgjør om det bygges uavhengig av Ravnkodr.
+
 Ravnkodr blir klient etter `docs/koble-til-kontakter.md`. `sikkerhetssjef`
 har sagt ja med vilkår, og punkt 1 til 3 under må leveres av Kontakter
 før Ravnkodr kan bruke innloggingen. Bygg ikke før Jørn har sagt ja til
