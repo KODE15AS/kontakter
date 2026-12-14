@@ -35,5 +35,6 @@ etter dokumentasjonen, men ikke prøvd mot Kontakter ennå.
 
 ## Kvittering fra kontakter
 
-- [ ] Klienten er registrert som offentlig med adressen over
-- [ ] Rettigheten finnes og ligger bare hos Jørn
+- [x] Klienten er registrert som offentlig med adressen over (14.12.2026)
+- [x] Rettigheten finnes og ligger bare hos Jørn, i rollen «Jørn
+      impersonated» uten sluttid (14.12.2026)
