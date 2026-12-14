@@ -244,6 +244,167 @@ async fn token_avviser_feil_hemmelighet_verifier_adresse_og_utløpt_kode() {
     assert_eq!(s.json["error"], "unsupported_grant_type");
 }
 
+// --- Offentlig klient (OAuth 2.1, PKCE uten hemmelighet) ---------------------------------
+
+const KART: &str = "https://rutr-gateway.kode15.app/oidc/tilbake";
+
+async fn med_kart() -> O {
+    let o = idp().await;
+    tjeneste::oidc::lagre_offentlig_klient(&o.pool, "rutr-gateway", "Kart over drengene", &[KART.to_string()])
+        .await
+        .unwrap()
+        .unwrap();
+    o
+}
+
+async fn kart_kode(o: &O) -> String {
+    let s = get(o, &authorize_sti(&[("client_id", "rutr-gateway"), ("redirect_uri", KART)]), Some(&o.cookie)).await;
+    assert_eq!(s.status, 302, "{:?}", s.json);
+    let til = &s.headere["location"];
+    assert!(til.starts_with(KART), "{til}");
+    parametre(til)["code"].clone()
+}
+
+fn kart_felter<'a>(kode: &'a str, verifier: &'a str) -> Vec<(&'a str, &'a str)> {
+    vec![
+        ("grant_type", "authorization_code"),
+        ("code", kode),
+        ("client_id", "rutr-gateway"),
+        ("redirect_uri", KART),
+        ("code_verifier", verifier),
+    ]
+}
+
+#[tokio::test]
+async fn offentlig_klient_bytter_kode_med_pkce_uten_hemmelighet() {
+    let o = med_kart().await;
+    let k = kart_kode(&o).await;
+    let s = token(&o, &kart_felter(&k, VERIFIER), None).await;
+    assert_eq!(s.status, 200, "{:?}", s.json);
+    let krav = sjekk_jwt(&o, s.json["id_token"].as_str().unwrap()).await;
+    assert_eq!(krav["aud"], "rutr-gateway");
+    assert_eq!(krav["sub"], o.admin_id.to_string());
+
+    // Tilgangstokenet virker mot userinfo, som Caddy bruker i forward_auth.
+    let t = s.json["access_token"].as_str().unwrap();
+    let u = send(&o, Request::builder().uri("/oidc/userinfo").header("authorization", format!("Bearer {t}"))
+        .body(Body::empty()).unwrap()).await;
+    assert_eq!(u.status, 200, "{:?}", u.json);
+    assert_eq!(u.json["sub"], o.admin_id.to_string());
+
+    // Koden brukes bare én gang.
+    assert_eq!(token(&o, &kart_felter(&k, VERIFIER), None).await.json["error"], "invalid_grant");
+}
+
+#[tokio::test]
+async fn offentlig_klient_som_sender_hemmelighet_avvises() {
+    let o = med_kart().await;
+    let k = kart_kode(&o).await;
+    let mut f = kart_felter(&k, VERIFIER);
+    f.push(("client_secret", "noe"));
+    let s = token(&o, &f, None).await;
+    assert_eq!((s.status, s.json["error"].as_str()), (401, Some("invalid_client")));
+    let mut f = kart_felter(&k, VERIFIER);
+    f.push(("client_secret", ""));
+    assert_eq!(token(&o, &f, None).await.json["error"], "invalid_client");
+    let s = token(&o, &kart_felter(&k, VERIFIER), Some(("rutr-gateway", "noe"))).await;
+    assert_eq!(s.json["error"], "invalid_client");
+    // Avvisningen brukte ikke opp koden.
+    assert_eq!(token(&o, &kart_felter(&k, VERIFIER), None).await.status, 200);
+}
+
+#[tokio::test]
+async fn klient_med_hemmelighet_kan_ikke_utelate_den() {
+    let o = med_kart().await;
+    let k = kode(&o).await;
+    let f = [
+        ("grant_type", "authorization_code"),
+        ("code", k.as_str()),
+        ("client_id", "nokkel"),
+        ("redirect_uri", ADRESSE),
+        ("code_verifier", VERIFIER),
+    ];
+    let s = token(&o, &f, None).await;
+    assert_eq!((s.status, s.json["error"].as_str()), (401, Some("invalid_client")));
+    let mut tom = f.to_vec();
+    tom.push(("client_secret", ""));
+    assert_eq!(token(&o, &tom, None).await.json["error"], "invalid_client");
+    assert_eq!(token(&o, &f, Some(("nokkel", ""))).await.json["error"], "invalid_client");
+    // Basic og client_secret samtidig, eller ulik client_id: avvist.
+    let mut to = f.to_vec();
+    to.push(("client_secret", HEMMELIGHET));
+    assert_eq!(token(&o, &to, Some(("nokkel", HEMMELIGHET))).await.json["error"], "invalid_client");
+    let mut annen = f.to_vec();
+    annen.retain(|(k, _)| *k != "client_id");
+    annen.push(("client_id", "rutr-gateway"));
+    assert_eq!(token(&o, &annen, Some(("nokkel", HEMMELIGHET))).await.json["error"], "invalid_client");
+    // Med hemmeligheten virker det som før.
+    assert_eq!(bytt(&o, &k).await.status, 200);
+}
+
+#[tokio::test]
+async fn offentlig_klient_avvises_med_feil_verifier_adresse_eller_annen_klients_kode() {
+    let o = med_kart().await;
+    let k = kart_kode(&o).await;
+    let s = token(&o, &kart_felter(&k, "feil-verifier-feil-verifier-feil-verifier-123"), None).await;
+    assert_eq!((s.status, s.json["error"].as_str()), (400, Some("invalid_grant")));
+
+    let k = kart_kode(&o).await;
+    let mut f = kart_felter(&k, VERIFIER);
+    f.retain(|(k, _)| *k != "redirect_uri");
+    f.push(("redirect_uri", ADRESSE));
+    assert_eq!(token(&o, &f, None).await.json["error"], "invalid_grant");
+
+    // En kode utstedt til nokkel kan ikke byttes av kartet.
+    let k = kode(&o).await;
+    let mut f = kart_felter(&k, VERIFIER);
+    f.retain(|(k, _)| *k != "redirect_uri");
+    f.push(("redirect_uri", ADRESSE));
+    assert_eq!(token(&o, &f, None).await.json["error"], "invalid_grant");
+
+    // Ukjent kode: invalid_grant, ikke invalid_client.
+    let s = token(&o, &kart_felter("x", "abc"), None).await;
+    assert_eq!(s.json["error"], "invalid_grant");
+}
+
+#[tokio::test]
+async fn offentlig_klient_med_prompt_none_og_logout() {
+    let o = med_kart().await;
+    let sti = authorize_sti(&[("client_id", "rutr-gateway"), ("redirect_uri", KART), ("prompt", "none")]);
+    let s = get(&o, &sti, None).await;
+    assert_eq!(s.status, 302);
+    assert!(s.headere["location"].starts_with(KART));
+    assert_eq!(parametre(&s.headere["location"])["error"], "login_required");
+
+    let s = get(&o, &sti, Some(&o.cookie)).await;
+    assert!(parametre(&s.headere["location"]).contains_key("code"), "{}", s.headere["location"]);
+
+    let s = get(&o, &format!("/oidc/logout?client_id=rutr-gateway&post_logout_redirect_uri={KART}"), Some(&o.cookie)).await;
+    assert_eq!(s.status, 302);
+    assert_eq!(s.headere["location"], KART);
+    assert_eq!(o.get("/api/personer").await.0, 401);
+}
+
+#[tokio::test]
+async fn oppsettet_har_none_og_databasen_blander_ikke_klienttypene() {
+    let o = med_kart().await;
+    let s = get(&o, "/.well-known/openid-configuration", None).await;
+    assert_eq!(s.json["token_endpoint_auth_methods_supported"], json!(["client_secret_basic", "client_secret_post", "none"]));
+
+    let blandet = sqlx::query("update klient set hemmelighet_hash = 'x' where id = 'rutr-gateway'").execute(&o.pool).await;
+    assert!(blandet.is_err());
+    let blandet = sqlx::query("update klient set offentlig = true where id = 'nokkel'").execute(&o.pool).await;
+    assert!(blandet.is_err());
+
+    // Bytte type med `ny` fjerner den gamle hemmeligheten.
+    tjeneste::oidc::lagre_offentlig_klient(&o.pool, "nokkel", "Nøkkel", &[ADRESSE.to_string()]).await.unwrap().unwrap();
+    let hash: Option<String> = sqlx::query_scalar("select hemmelighet_hash from klient where id = 'nokkel'")
+        .fetch_one(&o.pool)
+        .await
+        .unwrap();
+    assert!(hash.is_none());
+}
+
 #[tokio::test]
 async fn authorize_uten_innlogging_sender_til_flaten_og_feil_går_tilbake_til_tjenesten() {
     let o = idp().await;

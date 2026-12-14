@@ -127,7 +127,7 @@ pub async fn oppsett(State(t): State<Tilstand>) -> Result<Json<Value>, Feil> {
         "subject_types_supported": ["public"],
         "id_token_signing_alg_values_supported": ["ES256"],
         "scopes_supported": ["openid", "profile", "email", "phone"],
-        "token_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post"],
+        "token_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post", "none"],
         "code_challenge_methods_supported": ["S256"],
         "claims_supported": ["sub", "name", "email", "phone_number", "auth_time", "amr", "nonce"],
         "authorization_response_iss_parameter_supported": true,
@@ -181,11 +181,25 @@ fn tilbake_til(adresse: &str, par: &[(&str, &str)]) -> Response {
     ingen_lagring((StatusCode::FOUND, [(LOCATION, url.to_string())]).into_response())
 }
 
-async fn klient(db: &PgPool, id: &str) -> Result<Option<(Vec<String>, String)>, Feil> {
-    Ok(sqlx::query_as("select adresser, hemmelighet_hash from klient where id = $1 and aktiv")
-        .bind(id)
-        .fetch_optional(db)
-        .await?)
+/// Hvordan klienten viser hvem den er ved kodebyttet.
+enum Autentisering {
+    /// Hashen av hemmeligheten. Den må sendes, med Basic eller i skjemaet.
+    Hemmelighet(String),
+    /// Offentlig klient (side i nettleseren): ingen hemmelighet, bare PKCE.
+    Offentlig,
+}
+
+async fn klient(db: &PgPool, id: &str) -> Result<Option<(Vec<String>, Autentisering)>, Feil> {
+    let rad: Option<(Vec<String>, bool, Option<String>)> =
+        sqlx::query_as("select adresser, offentlig, hemmelighet_hash from klient where id = $1 and aktiv")
+            .bind(id)
+            .fetch_optional(db)
+            .await?;
+    Ok(rad.and_then(|(adresser, offentlig, hash)| match (offentlig, hash) {
+        (true, None) => Some((adresser, Autentisering::Offentlig)),
+        (false, Some(h)) => Some((adresser, Autentisering::Hemmelighet(h))),
+        _ => None,
+    }))
 }
 
 /// `GET oidc/authorize`. Uten innlogging sendes brukeren til innloggingen i
@@ -271,7 +285,10 @@ fn oauth_feil(status: StatusCode, kode: &str, tekst: &str) -> Response {
 }
 
 /// Klient-id og hemmelighet fra Basic-headeren eller fra skjemaet.
-fn klient_fra(headere: &HeaderMap, skjema: &HashMap<String, String>) -> Option<(String, String)> {
+/// Klient-id-en, og hemmeligheten hvis den er sendt (Basic eller
+/// `client_secret`). En tom hemmelighet regnes som sendt. Bare én måte er
+/// lov: Basic sammen med `client_secret` eller en annen `client_id` avvises.
+fn klient_fra(headere: &HeaderMap, skjema: &HashMap<String, String>) -> Option<(String, Option<String>)> {
     if let Some(basic) = headere
         .get(AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
@@ -280,9 +297,13 @@ fn klient_fra(headere: &HeaderMap, skjema: &HashMap<String, String>) -> Option<(
         let tekst = String::from_utf8(STANDARD.decode(basic.trim()).ok()?).ok()?;
         let (id, hemmelighet) = tekst.split_once(':')?;
         let dekod = |s: &str| url::form_urlencoded::parse(format!("x={s}").as_bytes()).next().map(|(_, v)| v.to_string());
-        return Some((dekod(id)?, dekod(hemmelighet)?));
+        let id = dekod(id)?;
+        if skjema.contains_key("client_secret") || skjema.get("client_id").is_some_and(|s| *s != id) {
+            return None;
+        }
+        return Some((id, Some(dekod(hemmelighet)?)));
     }
-    Some((skjema.get("client_id")?.clone(), skjema.get("client_secret")?.clone()))
+    Some((skjema.get("client_id")?.clone(), skjema.get("client_secret").cloned()))
 }
 
 /// `POST oidc/token` (skjema): bytter koden i et ID-token og et tilgangstoken.
@@ -300,10 +321,15 @@ async fn token_i(t: &Tilstand, headere: &HeaderMap, kropp: &[u8]) -> Result<Resp
     let Some((klient_id, hemmelighet)) = klient_fra(headere, &skjema) else {
         return Ok(ugyldig_klient());
     };
-    let Some((_, hash)) = klient(&t.db, &klient_id).await? else {
+    let Some((_, autentisering)) = klient(&t.db, &klient_id).await? else {
         return Ok(ugyldig_klient());
     };
-    if !lik(&sha(&hemmelighet), &hash) {
+    let godkjent = match (&autentisering, &hemmelighet) {
+        (Autentisering::Offentlig, None) => true,
+        (Autentisering::Hemmelighet(hash), Some(h)) => !h.is_empty() && lik(&sha(h), hash),
+        _ => false,
+    };
+    if !godkjent {
         return Ok(ugyldig_klient());
     }
     if skjema.get("grant_type").map(String::as_str) != Some("authorization_code") {
@@ -475,34 +501,64 @@ pub async fn lagre_klient(
     adresser: &[String],
     hemmelighet: Option<String>,
 ) -> Result<Result<String, String>, sqlx::Error> {
-    if !crate::normaliser::slug_gyldig(id) {
-        return Ok(Err("Id-en kan bare ha små bokstaver, tall og bindestrek".into()));
-    }
-    if navn.trim().is_empty() {
-        return Ok(Err("Navnet mangler".into()));
-    }
-    if adresser.is_empty() || !adresser.iter().all(|a| adresse_gyldig(a)) {
-        return Ok(Err("Hver adresse tilbake må være https (eller http til localhost), uten #".into()));
+    if let Some(feil) = klient_feil(id, navn, adresser) {
+        return Ok(Err(feil));
     }
     let hemmelighet = match hemmelighet.map(|h| h.trim().to_string()) {
         Some(h) if h.len() >= 32 => h,
         Some(_) => return Ok(Err("Hemmeligheten må ha minst 32 tegn".into())),
         None => tilfeldig(),
     };
+    skriv_klient(db, id, navn, adresser, Some(sha(&hemmelighet))).await?;
+    Ok(Ok(hemmelighet))
+}
+
+/// Lager eller bytter en offentlig klient: en side i nettleseren uten
+/// hemmelighet, som bare har PKCE.
+pub async fn lagre_offentlig_klient(
+    db: &PgPool,
+    id: &str,
+    navn: &str,
+    adresser: &[String],
+) -> Result<Result<(), String>, sqlx::Error> {
+    if let Some(feil) = klient_feil(id, navn, adresser) {
+        return Ok(Err(feil));
+    }
+    skriv_klient(db, id, navn, adresser, None).await?;
+    Ok(Ok(()))
+}
+
+fn klient_feil(id: &str, navn: &str, adresser: &[String]) -> Option<String> {
+    if !crate::normaliser::slug_gyldig(id) {
+        return Some("Id-en kan bare ha små bokstaver, tall og bindestrek".into());
+    }
+    if navn.trim().is_empty() {
+        return Some("Navnet mangler".into());
+    }
+    if adresser.is_empty() || !adresser.iter().all(|a| adresse_gyldig(a)) {
+        return Some("Hver adresse tilbake må være https (eller http til localhost), uten #".into());
+    }
+    None
+}
+
+/// `hash` er `None` for en offentlig klient.
+async fn skriv_klient(db: &PgPool, id: &str, navn: &str, adresser: &[String], hash: Option<String>) -> Result<(), sqlx::Error> {
+    let offentlig = hash.is_none();
     let mut tx = db.begin().await?;
     sqlx::query(
-        "insert into klient (id, navn, adresser, hemmelighet_hash) values ($1, $2, $3, $4) \
+        "insert into klient (id, navn, adresser, hemmelighet_hash, offentlig) values ($1, $2, $3, $4, $5) \
          on conflict (id) do update set navn = excluded.navn, adresser = excluded.adresser, \
-           hemmelighet_hash = excluded.hemmelighet_hash, aktiv = true",
+           hemmelighet_hash = excluded.hemmelighet_hash, offentlig = excluded.offentlig, aktiv = true",
     )
     .bind(id)
     .bind(navn.trim())
     .bind(adresser)
-    .bind(sha(&hemmelighet))
+    .bind(hash)
+    .bind(offentlig)
     .execute(&mut *tx)
     .await?;
     hendelse::skriv(&mut *tx, None, "klient.lagret", Some(&format!("klient:{id}")), None,
-        Some(json!({ "adresser": adresser }))).await?;
+        Some(json!({ "adresser": adresser, "offentlig": offentlig }))).await?;
     tx.commit().await?;
-    Ok(Ok(hemmelighet))
+    Ok(())
 }

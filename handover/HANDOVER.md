@@ -227,6 +227,28 @@ Drengir:
 - [ ] Pekeren til `raven-platform` om norm «innlogging»
       (`raven-platform/handover/2026-12-13-peker-fra-kontakter-innlogging.md`).
 
+## Offentlige klienter (14.12.2026)
+
+Bestilt av `rutr-gateway`
+(`handover/2026-12-14-peker-fra-rutr-gateway-offentlig-klient.md`), med
+rammer fra Jørn: ingen hemmelighet for kartsiden, kodebyttet går gjennom
+rutr-gateway uten CORS, og klienter med hemmelighet virker som før.
+
+- [x] Migreringen 0006: feltet `offentlig` og en regel i databasen, så en
+      klient enten er offentlig uten hemmelighet eller har en hemmelighet.
+- [x] `tjeneste klient ny … --offentlig`. Ingen hemmelighet lages eller
+      skrives ut. `klient liste` viser typen.
+- [x] `oidc/token`: offentlig klient sender bare `client_id`, og en
+      hemmelighet avvises. Klient med hemmelighet kan ikke utelate den.
+      PKCE, `redirect_uri` og eierskapet til koden kreves for begge.
+- [x] Discovery har `none`.
+- [x] Prøvene: 6 nye i `tests/idp.rs`, blant dem `prompt=none`, userinfo
+      og logout for den offentlige klienten.
+- [x] Bygd i drift, og `rutr-gateway` registrert som offentlig klient med
+      `https://rutr-gateway.kode15.app/oidc/tilbake`. Ukjent kode gjennom
+      `rutr-gateway.kode15.app/auth/token` gir `invalid_grant`.
+- [x] Peker til `rutr-gateway` om at klienten er registrert.
+
 ## Grenser
 
 - Kontakter er bare bruker av databasen sin. Containeren `postgres`, nettet

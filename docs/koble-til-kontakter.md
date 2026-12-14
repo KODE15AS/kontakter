@@ -67,6 +67,31 @@ Hemmeligheten (minst 32 tegn) leses fra stdin og legges i Bitvordr hos
 Drengr'en. `tjeneste klient liste` viser klientene, og
 `tjeneste klient av <id>` slår en av.
 
+### Offentlige klienter (side i nettleseren)
+
+En side som kjører i nettleseren, for eksempel kartet i `rutr-gateway`,
+kan ikke holde på en hemmelighet. Den registreres som offentlig klient
+(OAuth 2.1), uten hemmelighet:
+
+    docker exec kontakter tjeneste klient ny <drengr> "<Navn>" \
+      https://<drengr>.kode15.app/oidc/tilbake --offentlig
+
+- Kodebyttet på `oidc/token` sender bare `client_id` i skjemaet, sammen
+  med `code`, `redirect_uri` og `code_verifier`
+  (`token_endpoint_auth_methods_supported` har `none`).
+- Sender en offentlig klient en hemmelighet likevel (Basic eller
+  `client_secret`, også tom), svarer Kontakter `invalid_client`. En klient
+  med hemmelighet kan ikke utelate den.
+- PKCE (S256), riktig `redirect_uri` og at koden er utstedt til klienten,
+  kreves for begge typene. Koden gjelder i 60 sekunder og brukes én gang.
+- Klienten er enten offentlig eller har en hemmelighet, aldri begge. Det
+  håndheves i databasen. `tjeneste klient ny` med den andre typen bytter
+  type og fjerner den gamle hemmeligheten.
+- Kontakter har ikke CORS. Kodebyttet må gå gjennom Drengr'ens egen
+  adresse, som `rutr-gateway` gjør med `/auth/token` til `oidc/token`.
+
+Offentlige klienter i drift: `rutr-gateway` (14.12.2026).
+
 ## 4. Hvor lenge et svar gjelder, og utlogging
 
 - **Spør igjen.** En Drengr kan stole på et svar fra Kontakter (egen økt

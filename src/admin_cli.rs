@@ -251,12 +251,14 @@ async fn pool() -> Result<sqlx::PgPool, ExitCode> {
 
 const KLIENT_BRUK: &str = "Bruk:
   tjeneste klient liste
-  tjeneste klient ny <id> \"<navn>\" <adresse tilbake>... [--hemmelighet-fra-stdin]
+  tjeneste klient ny <id> \"<navn>\" <adresse tilbake>... [--hemmelighet-fra-stdin | --offentlig]
   tjeneste klient av <id>
 
 `ny` lager eller bytter tjenesten. Uten --hemmelighet-fra-stdin lages
 hemmeligheten her og skrives ut én gang: legg den i Bitvordr. Med flagget
-leses den fra stdin (minst 32 tegn), for eksempel fra fila Bitvordr leverer.";
+leses den fra stdin (minst 32 tegn), for eksempel fra fila Bitvordr leverer.
+Med --offentlig lages en tjeneste uten hemmelighet, for en side i
+nettleseren: den logger inn med PKCE, og ingen hemmelighet skrives ut.";
 
 /// `tjeneste klient …`: tjenestene som logger inn gjennom Kontakter (OIDC).
 pub async fn klient(args: &[String]) -> ExitCode {
@@ -266,16 +268,17 @@ pub async fn klient(args: &[String]) -> ExitCode {
     };
     match args.first().map(String::as_str) {
         Some("liste") => {
-            let rader: Result<Vec<(String, String, Vec<String>, bool)>, _> =
-                sqlx::query_as("select id, navn, adresser, aktiv from klient order by id")
+            let rader: Result<Vec<(String, String, Vec<String>, bool, bool)>, _> =
+                sqlx::query_as("select id, navn, adresser, aktiv, offentlig from klient order by id")
                     .fetch_all(&pool)
                     .await;
             match rader {
                 Ok(r) if r.is_empty() => println!("Ingen tjenester er registrert."),
                 Ok(r) => {
-                    for (id, navn, adresser, aktiv) in r {
+                    for (id, navn, adresser, aktiv, offentlig) in r {
                         let status = if aktiv { "aktiv" } else { "av" };
-                        println!("{id} ({navn}, {status}): {}", adresser.join(" "));
+                        let type_ = if offentlig { "offentlig" } else { "med hemmelighet" };
+                        println!("{id} ({navn}, {status}, {type_}): {}", adresser.join(" "));
                     }
                 }
                 Err(_) => {
@@ -287,8 +290,36 @@ pub async fn klient(args: &[String]) -> ExitCode {
         }
         Some("ny") if args.len() >= 4 => {
             let fra_stdin = args.iter().any(|a| a == "--hemmelighet-fra-stdin");
+            let offentlig = args.iter().any(|a| a == "--offentlig");
+            if let Some(ukjent) = args[3..]
+                .iter()
+                .find(|a| a.starts_with("--") && *a != "--hemmelighet-fra-stdin" && *a != "--offentlig")
+            {
+                eprintln!("Ukjent valg: {ukjent}\n\n{KLIENT_BRUK}");
+                return ExitCode::from(2);
+            }
             let adresser: Vec<String> =
                 args[3..].iter().filter(|a| !a.starts_with("--")).cloned().collect();
+            if offentlig {
+                if fra_stdin {
+                    eprintln!("En offentlig tjeneste har ingen hemmelighet: bruk ikke --hemmelighet-fra-stdin.");
+                    return ExitCode::from(2);
+                }
+                return match crate::oidc::lagre_offentlig_klient(&pool, &args[1], &args[2], &adresser).await {
+                    Ok(Ok(())) => {
+                        println!("Tjenesten {} er lagret som offentlig (PKCE, uten hemmelighet).", args[1]);
+                        ExitCode::SUCCESS
+                    }
+                    Ok(Err(m)) => {
+                        eprintln!("{m}");
+                        ExitCode::from(1)
+                    }
+                    Err(_) => {
+                        eprintln!("Databasefeil. Ingenting er endret.");
+                        ExitCode::from(1)
+                    }
+                };
+            }
             let hemmelighet = if fra_stdin {
                 let mut s = String::new();
                 if std::io::Read::read_to_string(&mut std::io::stdin(), &mut s).is_err() {

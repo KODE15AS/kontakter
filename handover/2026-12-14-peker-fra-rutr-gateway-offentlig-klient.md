@@ -9,15 +9,15 @@ er liten.
 
 ## Bestilling
 
-- [ ] En klient kan registreres som offentlig, uten hemmelighet:
+- [x] En klient kan registreres som offentlig, uten hemmelighet:
       `tjeneste klient ny <id> <navn> <adresse…> --offentlig`
       (`hemmelighet_hash` null for slike klienter).
-- [ ] `/oidc/token`: en offentlig klient sender bare `client_id` i
+- [x] `/oidc/token`: en offentlig klient sender bare `client_id` i
       skjemaet, uten hemmelighet. Kodebytte krever fortsatt riktig
       `code_verifier`, `redirect_uri` og at koden tilhører klienten.
       Klienter med hemmelighet skal fortsatt avvises uten den.
-- [ ] Discovery: legg `none` til `token_endpoint_auth_methods_supported`.
-- [ ] Registrer `rutr-gateway`: `tjeneste klient ny rutr-gateway
+- [x] Discovery: legg `none` til `token_endpoint_auth_methods_supported`.
+- [x] Registrer `rutr-gateway`: `tjeneste klient ny rutr-gateway
       "Kart over drengene" https://rutr-gateway.kode15.app/oidc/tilbake
       --offentlig`.
 
@@ -33,3 +33,13 @@ er liten.
   Alle innloggede får se dem, uansett rolle.
 
 Meld fra i `rutr-gateway/handover/` når klienten er registrert.
+
+## Utført (14.12.2026)
+
+Bygd, prøvd og lagt ut i drift. Migreringen 0006 gir klienten feltet
+`offentlig` og en regel i databasen: en offentlig klient har ingen
+hemmelighet, og en klient med hemmelighet er ikke offentlig. `rutr-gateway`
+er registrert som offentlig. Kallet mot
+`https://rutr-gateway.kode15.app/auth/token` med en ukjent kode gir
+`invalid_grant`, ikke `invalid_client`. Pekeren til rutr-gateway:
+`rutr-gateway/handover/2026-12-14-peker-fra-kontakter-klient-registrert.md`.
