@@ -14,12 +14,17 @@ body {
   z-index: 20;
 }
 .topplinje .logo {
-  height: 46px;
+  height: 40px;
   width: auto;
 }
 .topplinje .logolenke {
   display: flex;
   align-items: center;
+}
+/* Domenelogoen står ved siden av hovedlogoen, med en tynn strek mellom. */
+.topplinje .logolenke.app {
+  border-left: 1px solid var(--k15-linje);
+  padding-left: 16px;
 }
 .topplinje .tittel {
   margin: 0;
@@ -27,6 +32,10 @@ body {
   font-size: 20px;
   font-weight: 400;
   color: var(--k15-blaagraa-mork);
+}
+.topplinje .tittel a {
+  color: inherit;
+  text-decoration: none;
 }
 .meny {
   display: flex;
@@ -108,6 +117,40 @@ kbd {
 }
 .innhold > .k15-smuler {
   margin-bottom: 14px;
+}
+/* Gaffelen først i brødsmulene: to veier hit (kode15.no og kode15.app)
+   som løper sammen i ett punkt foran «Kontakter». */
+.k15-smuler .gaffel {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: 13px;
+  line-height: 18px;
+}
+.k15-smuler .gaffelstrek {
+  width: 30px;
+  height: 36px;
+  flex: none;
+  margin: 0 -2px;
+  color: var(--k15-noytralgraa);
+}
+.k15-smuler .gaffelstrek path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+.k15-smuler .gaffelstrek path {
+  transition: stroke 0.15s;
+}
+.k15-smuler .gaffelstrek circle {
+  fill: var(--k15-beige);
+}
+/* Veien pekeren står på, tegnes opp. */
+.k15-smuler:has(.gaffel a:first-child:hover) .gaffelstrek path:nth-of-type(1),
+.k15-smuler:has(.gaffel a:last-child:hover) .gaffelstrek path:nth-of-type(2) {
+  stroke: var(--k15-blaagraa-mork);
+  stroke-width: 2;
 }
 .hode {
   display: flex;
@@ -518,7 +561,10 @@ label {
 
 @media (max-width: 720px) {
   .topplinje .logo {
-    height: 36px;
+    height: 30px;
+  }
+  .topplinje .logolenke.app {
+    padding-left: 10px;
   }
   .sokeknapp {
     min-width: 0;

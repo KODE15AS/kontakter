@@ -37,6 +37,29 @@ where
     Ok(())
 }
 
+/// En hendelse en agent utførte fra kommandolinjen. `agent` er Drengr'en
+/// agenten arbeider i (oppgitt med `--av`), og står i loggen der personen
+/// ellers står.
+pub async fn skriv_agent<'e, E>(
+    utfoerer: E,
+    agent: &str,
+    hva: &str,
+    gjelder: Option<&str>,
+    detaljer: Option<Value>,
+) -> Result<(), sqlx::Error>
+where
+    E: sqlx::PgExecutor<'e>,
+{
+    sqlx::query("insert into hendelse (agent, hva, gjelder, detaljer) values ($1, $2, $3, $4::text::jsonb)")
+        .bind(agent)
+        .bind(hva)
+        .bind(gjelder)
+        .bind(detaljer.map(|v| v.to_string()))
+        .execute(utfoerer)
+        .await?;
+    Ok(())
+}
+
 /// `api/logg`: de siste hendelsene, nyeste først. Navnet på utføreren slås
 /// opp her, ved visning. Det lagres ikke i loggen.
 pub async fn liste(
@@ -46,7 +69,7 @@ pub async fn liste(
     let tekst: String = sqlx::query_scalar(
         "select coalesce(json_agg(r order by r.tid desc, r.id desc), '[]'::json)::text from ( \
            select h.id, h.tid, h.hva, h.gjelder, h.firma_id, h.detaljer, h.utfort_av, \
-                  p.navn as utfort_av_navn \
+                  p.navn as utfort_av_navn, h.agent \
            from hendelse h left join person p on p.id = h.utfort_av \
            where ($1::bigint[] is null or h.firma_id = any($1)) \
            order by h.tid desc, h.id desc limit 500) r",

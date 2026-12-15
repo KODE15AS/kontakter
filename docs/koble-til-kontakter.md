@@ -20,11 +20,33 @@ maskiner uten person (de bruker tjenestetokenet, punkt 5).
 
 ## 2. Rettigheter
 
-En rettighet heter `<drengr>:<slug>`, for eksempel `nokkel:port`. Drengr'en
-melder dem ikke inn selv. Den ber super admin lage dem i Kontakter under
-Tilgangsstyring → Rettigheter, og super admin legger dem i roller (for
-eksempel «gjest»). Begrensningen ligger i rollen: en gjest får en kort
-tildeling med sluttid og bare rettighetene rollen har.
+En rettighet heter `<drengr>:<slug>`, for eksempel `nokkel:port`.
+
+**Agenten som kobler en Drengr til innloggingen, registrerer rettighetene
+i Kontakter selv** (Jørn 15.12.2026), på raven:
+
+    docker exec kontakter tjeneste rettighet ny <drengr> <slug> "<Navn>" --av <drengr>
+
+`--av` er Drengr'en agenten arbeider i, altså chatten den sitter i, for
+eksempel `--av rutr-gateway`. Den må være med. Kontakter viser den under
+Tilgangsstyring → Rettigheter og i loggen, sammen med tidspunktet
+(«15.12. kl. 11.05 av agenten i rutr-gateway»). Kontakter kan ikke
+kontrollere opplysningen: alle som kan kjøre `docker exec` på raven, kan
+skrive hva som helst der. Skriv derfor alltid riktig Drengr.
+
+`tjeneste rettighet liste [<drengr>]` viser det som er registrert. Super
+admin kan fortsatt lage rettigheter i flaten, og da står personen der.
+
+Registreringen gir ingen tilgang. Rettigheten ligger ikke i noen rolle før
+**super admin legger den i en rolle** (for eksempel «gjest»), og hvem som
+får rollen, bestemmes av mennesker. Rollen «Super admin» har faste
+rettigheter og kan ikke få nye. Begrensningen ligger i rollen: en gjest får
+en kort tildeling med sluttid og bare rettighetene rollen har.
+
+Drengr'en melder ikke inn rettigheter mens den kjører:
+`PUT api/tjeneste/rettigheter/<drengr>` svarer 405. Bruk heller ikke
+Kontakters egne rettigheter (`kontakter:alt`, `kontakter:eget-firma`) som
+tilgang til en annen Drengr.
 
 Katalogen for Drengr'en kan leses med
 `GET api/tjeneste/rettigheter/<drengr>`:
@@ -58,14 +80,17 @@ uten tilpasning.
 `gyldig_til` er `null` når tildelingen ikke har sluttid. Drengr'en
 håndhever sluttiden selv.
 
-Drengr'en blir klient slik, på raven:
+Drengr'en blir klient slik, på raven. Agenten registrerer den, og `--av`
+(Drengr'en agenten arbeider i, se punkt 2) må være med:
 
     docker exec -i kontakter tjeneste klient ny <drengr> "<Navn>" \
-      https://<drengr>.kode15.app/oidc/tilbake --hemmelighet-fra-stdin
+      https://<drengr>.kode15.app/oidc/tilbake --hemmelighet-fra-stdin --av <drengr>
 
 Hemmeligheten (minst 32 tegn) leses fra stdin og legges i Bitvordr hos
 Drengr'en. `tjeneste klient liste` viser klientene, og
-`tjeneste klient av <id>` slår en av.
+`tjeneste klient av <id> --av <drengr>` slår en av. Tjenestene står under
+Tilgangsstyring → Rettigheter, hver under sin Drengr, med når de sist ble
+registrert og av hvem.
 
 ### Offentlige klienter (side i nettleseren)
 
@@ -74,7 +99,7 @@ kan ikke holde på en hemmelighet. Den registreres som offentlig klient
 (OAuth 2.1), uten hemmelighet:
 
     docker exec kontakter tjeneste klient ny <drengr> "<Navn>" \
-      https://<drengr>.kode15.app/oidc/tilbake --offentlig
+      https://<drengr>.kode15.app/oidc/tilbake --offentlig --av <drengr>
 
 - Kodebyttet på `oidc/token` sender bare `client_id` i skjemaet, sammen
   med `code`, `redirect_uri` og `code_verifier`
@@ -90,7 +115,8 @@ kan ikke holde på en hemmelighet. Den registreres som offentlig klient
 - Kontakter har ikke CORS. Kodebyttet må gå gjennom Drengr'ens egen
   adresse, som `rutr-gateway` gjør med `/auth/token` til `oidc/token`.
 
-Offentlige klienter i drift: `rutr-gateway` (14.12.2026).
+Offentlige klienter i drift: `rutr-gateway` (14.12.2026),
+`jorn-impersonated` (14.12.2026) og `deploi-dns` (15.12.2026).
 
 ## 4. Hvor lenge et svar gjelder, og utlogging
 
@@ -133,9 +159,10 @@ når rutr-inngangen er bygget. Til da `http://kontakter:8000` på
 
 ## 6. Sjekkliste for en ny Drengr
 
-1. Be super admin lage rettighetene `<drengr>:<slug>` og legge dem i roller.
-2. Registrer klienten med `tjeneste klient ny`, og legg hemmeligheten i
-   Bitvordr.
+1. Registrer rettighetene `<drengr>:<slug>` med `tjeneste rettighet ny`
+   og `--av`, og be super admin legge dem i roller.
+2. Registrer klienten med `tjeneste klient ny` og `--av`, og legg
+   hemmeligheten i Bitvordr.
 3. Logg inn med OIDC (kode og PKCE), og hent tilgangen fra `oidc/userinfo`.
 4. Spør igjen etter `sjekk_sekunder`, og håndhev `gyldig_til`.
 5. «Logg ut» går til `oidc/logout`.

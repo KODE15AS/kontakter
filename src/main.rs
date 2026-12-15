@@ -27,6 +27,7 @@ async fn main() -> ExitCode {
             admin_cli::admin(&args[2], &args[3]).await
         }
         Some("klient") => admin_cli::klient(&args[2..]).await,
+        Some("rettighet") => admin_cli::rettighet(&args[2..]).await,
         Some("liksom-regnskapssjef") => {
             // Bare for prøveutgaven.
             let port = std::env::var("LIKSOM_PORT")
@@ -46,7 +47,7 @@ async fn main() -> ExitCode {
             tjeneste::liksom_nokkel::kjor(port, &token).await
         }
         Some(_) => {
-            eprintln!("Ukjent kommando. Bruk: tjeneste [skjema | superadmin | klient]");
+            eprintln!("Ukjent kommando. Bruk: tjeneste [skjema | superadmin | klient | rettighet]");
             ExitCode::from(2)
         }
     }

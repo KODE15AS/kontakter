@@ -1,5 +1,9 @@
-//! Kommandolinjen: `tjeneste superadmin`, `tjeneste klient` og
-//! `tjeneste skjema` (lesende).
+//! Kommandolinjen: `tjeneste superadmin`, `tjeneste klient`,
+//! `tjeneste rettighet` og `tjeneste skjema` (lesende).
+//!
+//! `klient` og `rettighet` brukes av agenten som kobler en Drengr til
+//! innloggingen. Alt som endrer noe, krever `--av <drengr>`: Drengr'en
+//! agenten arbeider i. Det står i loggen og i Tilgangsstyring.
 
 use std::process::ExitCode;
 
@@ -249,10 +253,37 @@ async fn pool() -> Result<sqlx::PgPool, ExitCode> {
     Ok(pool)
 }
 
+/// Deler argumentene i de vanlige og verdien etter `--av`. `Err` når
+/// `--av` står uten verdi eller flere ganger.
+fn del_av(args: &[String]) -> Result<(Vec<String>, Option<String>), ()> {
+    let mut rest = Vec::new();
+    let mut av = None;
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--av" {
+            match args.get(i + 1) {
+                Some(v) if av.is_none() && !v.starts_with("--") => av = Some(v.clone()),
+                _ => return Err(()),
+            }
+            i += 2;
+        } else {
+            rest.push(args[i].clone());
+            i += 1;
+        }
+    }
+    Ok((rest, av))
+}
+
+const AV_MANGLER: &str = "Oppgi hvem som registrerer: --av <drengr>, Drengr'en agenten arbeider i \
+(for eksempel --av rutr-gateway).";
+
 const KLIENT_BRUK: &str = "Bruk:
   tjeneste klient liste
-  tjeneste klient ny <id> \"<navn>\" <adresse tilbake>... [--hemmelighet-fra-stdin | --offentlig]
-  tjeneste klient av <id>
+  tjeneste klient ny <id> \"<navn>\" <adresse tilbake>... [--hemmelighet-fra-stdin | --offentlig] --av <drengr>
+  tjeneste klient av <id> --av <drengr>
+
+--av er Drengr'en agenten som registrerer, arbeider i. Den står i loggen og
+under Tilgangsstyring, sammen med tidspunktet.
 
 `ny` lager eller bytter tjenesten. Uten --hemmelighet-fra-stdin lages
 hemmeligheten her og skrives ut én gang: legg den i Bitvordr. Med flagget
@@ -262,23 +293,36 @@ nettleseren: den logger inn med PKCE, og ingen hemmelighet skrives ut.";
 
 /// `tjeneste klient …`: tjenestene som logger inn gjennom Kontakter (OIDC).
 pub async fn klient(args: &[String]) -> ExitCode {
+    let Ok((args, av)) = del_av(args) else {
+        eprintln!("{AV_MANGLER}\n\n{KLIENT_BRUK}");
+        return ExitCode::from(2);
+    };
+    let args = &args[..];
+    let endrer = matches!(args.first().map(String::as_str), Some("ny") | Some("av"));
+    if endrer && av.is_none() {
+        eprintln!("{AV_MANGLER}\n\n{KLIENT_BRUK}");
+        return ExitCode::from(2);
+    }
+    let av = av.unwrap_or_default();
     let pool = match pool().await {
         Ok(p) => p,
         Err(k) => return k,
     };
     match args.first().map(String::as_str) {
         Some("liste") => {
-            let rader: Result<Vec<(String, String, Vec<String>, bool, bool)>, _> =
-                sqlx::query_as("select id, navn, adresser, aktiv, offentlig from klient order by id")
-                    .fetch_all(&pool)
-                    .await;
+            let rader: Result<Vec<(String, String, Vec<String>, bool, bool, Option<String>)>, _> = sqlx::query_as(
+                "select id, navn, adresser, aktiv, offentlig, endret_agent from klient order by id",
+            )
+            .fetch_all(&pool)
+            .await;
             match rader {
                 Ok(r) if r.is_empty() => println!("Ingen tjenester er registrert."),
                 Ok(r) => {
-                    for (id, navn, adresser, aktiv, offentlig) in r {
+                    for (id, navn, adresser, aktiv, offentlig, agent) in r {
                         let status = if aktiv { "aktiv" } else { "av" };
                         let type_ = if offentlig { "offentlig" } else { "med hemmelighet" };
-                        println!("{id} ({navn}, {status}, {type_}): {}", adresser.join(" "));
+                        let hvem = agent.map(|a| format!(", av agenten i {a}")).unwrap_or_default();
+                        println!("{id} ({navn}, {status}, {type_}{hvem}): {}", adresser.join(" "));
                     }
                 }
                 Err(_) => {
@@ -305,7 +349,7 @@ pub async fn klient(args: &[String]) -> ExitCode {
                     eprintln!("En offentlig tjeneste har ingen hemmelighet: bruk ikke --hemmelighet-fra-stdin.");
                     return ExitCode::from(2);
                 }
-                return match crate::oidc::lagre_offentlig_klient(&pool, &args[1], &args[2], &adresser).await {
+                return match crate::oidc::lagre_offentlig_klient(&pool, &args[1], &args[2], &adresser, &av).await {
                     Ok(Ok(())) => {
                         println!("Tjenesten {} er lagret som offentlig (PKCE, uten hemmelighet).", args[1]);
                         ExitCode::SUCCESS
@@ -330,7 +374,7 @@ pub async fn klient(args: &[String]) -> ExitCode {
             } else {
                 None
             };
-            match crate::oidc::lagre_klient(&pool, &args[1], &args[2], &adresser, hemmelighet).await {
+            match crate::oidc::lagre_klient(&pool, &args[1], &args[2], &adresser, hemmelighet, &av).await {
                 Ok(Ok(h)) => {
                     println!("Tjenesten {} er lagret.", args[1]);
                     if !fra_stdin {
@@ -349,13 +393,17 @@ pub async fn klient(args: &[String]) -> ExitCode {
             }
         }
         Some("av") if args.len() == 2 => {
-            match sqlx::query("update klient set aktiv = false where id = $1").bind(&args[1]).execute(&pool).await {
-                Ok(r) if r.rows_affected() == 1 => {
+            match crate::oidc::sla_av_klient(&pool, &args[1], &av).await {
+                Ok(Ok(true)) => {
                     println!("Tjenesten {} er slått av.", args[1]);
                     ExitCode::SUCCESS
                 }
-                Ok(_) => {
+                Ok(Ok(false)) => {
                     eprintln!("Fant ikke tjenesten.");
+                    ExitCode::from(1)
+                }
+                Ok(Err(m)) => {
+                    eprintln!("{m}");
                     ExitCode::from(1)
                 }
                 Err(_) => {
@@ -366,6 +414,92 @@ pub async fn klient(args: &[String]) -> ExitCode {
         }
         _ => {
             eprintln!("{KLIENT_BRUK}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+const RETTIGHET_BRUK: &str = "Bruk:
+  tjeneste rettighet liste [<drengr>]
+  tjeneste rettighet ny <drengr> <kortnavn> \"<navn>\" --av <drengr>
+
+`ny` registrerer rettigheten <drengr>:<kortnavn>, for eksempel
+deploi-dns:godkjenn. Agenten som kobler en Drengr til innloggingen,
+registrerer rettighetene Drengr'en spør etter. --av er Drengr'en agenten
+arbeider i, og står i loggen og under Tilgangsstyring med tidspunktet.
+
+Rettigheten ligger ikke i noen rolle etter dette. Super admin legger den i
+en rolle under Tilgangsstyring, og først da har noen den.";
+
+/// `tjeneste rettighet …`: rettighetene Drengr'ene spør Kontakter om.
+pub async fn rettighet(args: &[String]) -> ExitCode {
+    let Ok((args, av)) = del_av(args) else {
+        eprintln!("{AV_MANGLER}\n\n{RETTIGHET_BRUK}");
+        return ExitCode::from(2);
+    };
+    match args.first().map(String::as_str) {
+        Some("liste") if args.len() <= 2 => {
+            let pool = match pool().await {
+                Ok(p) => p,
+                Err(k) => return k,
+            };
+            let rader: Result<Vec<(String, String, bool, i64, Option<String>, Option<i64>)>, _> = sqlx::query_as(
+                "select x.slug, x.navn, x.aktiv, \
+                        (select count(*) from rolle_rettighet rr where rr.rettighet = x.slug), \
+                        x.endret_agent, x.endret_av \
+                 from rettighet x where $1::text is null or x.drengr = $1 order by x.drengr, x.slug",
+            )
+            .bind(args.get(1))
+            .fetch_all(&pool)
+            .await;
+            match rader {
+                Ok(r) if r.is_empty() => println!("Ingen rettigheter er registrert."),
+                Ok(r) => {
+                    // Personer skrives som ID, aldri med navn.
+                    for (slug, navn, aktiv, roller, agent, person) in r {
+                        let status = if aktiv { "aktiv" } else { "inaktiv" };
+                        let hvem = match (agent, person) {
+                            (Some(a), _) => format!(", av agenten i {a}"),
+                            (None, Some(p)) => format!(", av person {p}"),
+                            (None, None) => String::new(),
+                        };
+                        println!("{slug} ({navn}, {status}, i {roller} roller{hvem})");
+                    }
+                }
+                Err(_) => {
+                    eprintln!("Databasefeil.");
+                    return ExitCode::from(1);
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        Some("ny") if args.len() == 4 => {
+            let Some(av) = av else {
+                eprintln!("{AV_MANGLER}\n\n{RETTIGHET_BRUK}");
+                return ExitCode::from(2);
+            };
+            let pool = match pool().await {
+                Ok(p) => p,
+                Err(k) => return k,
+            };
+            match crate::tilgangsstyring::registrer_rettighet(&pool, &args[1], &args[2], &args[3], &av).await {
+                Ok(Ok(full)) => {
+                    println!("Rettigheten {full} er registrert av agenten i {av}.");
+                    println!("Den ligger ikke i noen rolle ennå: super admin legger den i en rolle under Tilgangsstyring.");
+                    ExitCode::SUCCESS
+                }
+                Ok(Err(m)) => {
+                    eprintln!("{m}");
+                    ExitCode::from(1)
+                }
+                Err(_) => {
+                    eprintln!("Databasefeil. Ingenting er endret.");
+                    ExitCode::from(1)
+                }
+            }
+        }
+        _ => {
+            eprintln!("{RETTIGHET_BRUK}");
             ExitCode::from(2)
         }
     }

@@ -20,13 +20,17 @@ tjenester. Andre tjenester leser registeret gjennom et API.
 En Drengr: ett repo, én container (`kontakter`). Super admin (KODE15) og
 firma-admin (sitt eget firma) logger inn med kode på SMS. De legger inn
 firmaer og personer, gir roller med sluttid, og sender nøkkelinvitasjoner
-gjennom Drengen Nøkkel. Andre tjenester melder inn sine rettigheter og
-spør registeret gjennom et API med token. Kontaktene synkes med Fiken
+gjennom Drengen Nøkkel. Agenten som kobler en tjeneste til innloggingen,
+registrerer rettighetene til tjenesten, og tjenestene spør registeret
+gjennom et API med token. Kontaktene synkes med Fiken
 gjennom Regnskapssjefen.
 
 Tilgangen har fire lag:
 
-- **Rettighet:** det en Drengr melder inn, for eksempel `nokkel:port`.
+- **Rettighet:** det en Drengr kan gi adgang til, for eksempel
+  `nokkel:port`. Den registreres av agenten for Drengr'en
+  (`tjeneste rettighet ny … --av <drengr>`) eller av super admin i flaten,
+  og Kontakter viser når og av hvem.
   Kontakter har to faste: `kontakter:alt` (super admin) og
   `kontakter:eget-firma` (firma-admin).
 - **Rolle:** en samling rettigheter med navn, for eksempel «Gjest». En rolle
@@ -132,7 +136,7 @@ også på `kontakter.kode15.app`.
 
 | Kall | Svar |
 |---|---|
-| `PUT api/tjeneste/rettigheter/{drengr}` | Drengen melder inn `[{"slug", "navn"}]`. Det som ikke er med, blir inaktivt. Svar: `{"rettigheter": [{"slug", "navn", "aktiv"}]}` |
+| `PUT api/tjeneste/rettigheter/{drengr}` | 405. Rettigheter registreres fra kommandolinjen (`docs/koble-til-kontakter.md`, punkt 2), ikke av Drengr'en mens den kjører |
 | `GET api/tjeneste/sjekk?person={id}&rettighet={drengr}:{slug}` | `{"tillatt": true, "gyldig_til": "…"}` (null = uten sluttid) |
 | `GET api/tjeneste/rettigheter/{drengr}` | `{"hentet": "…", "personer": [{"id", "navn", "mobil", "epost", "rettigheter": [{"rettighet", "gyldig_til"}]}]}` |
 | `GET api/tjeneste/personer/{id}` | `{"hentet": "…", "person": {"id", "navn", "mobil", "epost", "aktiv", "firmaer": [{"id", "navn", "roller": [{"slug", "navn", "gyldig_til"}]}], "endret"}}` |

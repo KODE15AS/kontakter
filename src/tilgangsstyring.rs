@@ -2,12 +2,17 @@
 //! roller (samlinger av rettigheter) og grupper (hvilke roller et firma kan
 //! gi, og fra hvilke Drengr). Alt forvaltes her; Drengene spør Kontakter.
 //! Endringer krever bekreftet innlogging (`krev_bekreftet`).
+//!
+//! En agent som kobler en Drengr til innloggingen, registrerer rettighetene
+//! til Drengr'en selv fra kommandolinjen (`registrer_rettighet`). Hvem som
+//! får dem, bestemmer super admin ved å legge dem i roller. Hver rettighet
+//! viser når den sist ble endret og av hvem.
 
 use axum::body::Bytes;
 use axum::extract::{Extension, Path, State};
 use axum::Json;
 use serde_json::{json, Map, Value};
-use sqlx::PgConnection;
+use sqlx::{PgConnection, PgPool};
 
 use crate::feil::{id_fra, Feil};
 use crate::firma::{id_liste, json_fra, objekt, tekst_liste, valgfri_bool};
@@ -25,7 +30,8 @@ pub async fn rettigheter(
     inn.krev_super()?;
     let tekst: String = sqlx::query_scalar(
         "select coalesce(json_agg(r order by r.drengr, r.slug), '[]'::json)::text from ( \
-           select slug, drengr, navn, aktiv, endret, \
+           select slug, drengr, navn, aktiv, endret, endret_agent, \
+                  (select p.navn from person p where p.id = x.endret_av) as endret_av_navn, \
                   (select count(*) from rolle_rettighet rr where rr.rettighet = x.slug) as antall_roller \
            from rettighet x) r",
     )
@@ -35,7 +41,8 @@ pub async fn rettigheter(
 }
 
 const RETTIGHET_JSON: &str = "json_build_object('slug', x.slug, 'drengr', x.drengr, 'navn', x.navn, \
-    'aktiv', x.aktiv, 'endret', x.endret, \
+    'aktiv', x.aktiv, 'endret', x.endret, 'endret_agent', x.endret_agent, \
+    'endret_av_navn', (select p.navn from person p where p.id = x.endret_av), \
     'antall_roller', (select count(*) from rolle_rettighet rr where rr.rettighet = x.slug))";
 
 async fn rettighet_json(conn: &mut PgConnection, slug: &str) -> Result<Value, Feil> {
@@ -72,11 +79,13 @@ pub async fn ny_rettighet(
     let full = format!("{drengr}:{slug}");
     let mut tx = t.db.begin().await?;
     let ny: Option<String> = sqlx::query_scalar(
-        "insert into rettighet (slug, drengr, navn) values ($1, $2, $3) on conflict (slug) do nothing returning slug",
+        "insert into rettighet (slug, drengr, navn, endret_av) values ($1, $2, $3, $4) \
+         on conflict (slug) do nothing returning slug",
     )
     .bind(&full)
     .bind(&drengr)
     .bind(&navn)
+    .bind(inn.person_id)
     .fetch_optional(&mut *tx)
     .await?;
     if ny.is_none() {
@@ -87,6 +96,81 @@ pub async fn ny_rettighet(
     let svar = rettighet_json(&mut tx, &full).await?;
     tx.commit().await?;
     Ok(Json(svar))
+}
+
+/// `tjeneste rettighet ny`: en agent registrerer en rettighet for Drengr'en
+/// den kobler til innloggingen. `agent` er Drengr'en agenten arbeider i.
+/// Samme regler som i flaten. Rettigheten ligger ikke i noen rolle før
+/// super admin legger den der, så ingen får noe av registreringen alene.
+/// Gir hele navnet (`<drengr>:<kortnavn>`), eller en melding.
+pub async fn registrer_rettighet(
+    db: &PgPool,
+    drengr: &str,
+    kortnavn: &str,
+    navn: &str,
+    agent: &str,
+) -> Result<Result<String, String>, sqlx::Error> {
+    let navn = navn.trim();
+    if !normaliser::slug_gyldig(drengr) {
+        return Ok(Err("Drengr kan bare ha små bokstaver, tall og bindestrek".into()));
+    }
+    if drengr == "kontakter" {
+        return Ok(Err("Rettighetene til Kontakter er faste".into()));
+    }
+    if !normaliser::slug_gyldig(kortnavn) {
+        return Ok(Err("Kortnavnet kan bare ha små bokstaver, tall og bindestrek".into()));
+    }
+    if navn.is_empty() || navn.chars().count() > 120 || navn.chars().any(char::is_control) {
+        return Ok(Err("Navnet må være satt (høyst 120 tegn)".into()));
+    }
+    if let Some(feil) = agent_feil(agent) {
+        return Ok(Err(feil));
+    }
+    let full = format!("{drengr}:{kortnavn}");
+    let mut tx = db.begin().await?;
+    let ny: Option<String> = sqlx::query_scalar(
+        "insert into rettighet (slug, drengr, navn, endret_agent) values ($1, $2, $3, $4) \
+         on conflict (slug) do nothing returning slug",
+    )
+    .bind(&full)
+    .bind(drengr)
+    .bind(navn)
+    .bind(agent)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if ny.is_none() {
+        return Ok(Err(format!("Rettigheten {full} finnes alt")));
+    }
+    hendelse::skriv_agent(&mut *tx, agent, "rettighet.opprettet", Some(&format!("rettighet:{full}")),
+        Some(json!({ "navn": navn }))).await?;
+    tx.commit().await?;
+    Ok(Ok(full))
+}
+
+/// `--av` på kommandolinjen: Drengr'en agenten arbeider i, for eksempel
+/// `rutr-gateway`. Kontakter kan ikke kontrollere opplysningen.
+pub fn agent_feil(agent: &str) -> Option<String> {
+    if !normaliser::slug_gyldig(agent) || agent.len() > 60 {
+        return Some("--av må være Drengr'en agenten arbeider i (små bokstaver, tall og bindestrek)".into());
+    }
+    None
+}
+
+/// `GET api/tjenester`: tjenestene som logger inn gjennom Kontakter (OIDC),
+/// med når de sist ble registrert og av hvilken agent. Bare lesing: de
+/// registreres fra kommandolinjen (`tjeneste klient`).
+pub async fn tjenester(
+    State(t): State<Tilstand>,
+    Extension(inn): Extension<Innlogget>,
+) -> Result<Json<Value>, Feil> {
+    inn.krev_super()?;
+    let tekst: String = sqlx::query_scalar(
+        "select coalesce(json_agg(k order by k.id), '[]'::json)::text from ( \
+           select id, navn, adresser, aktiv, offentlig, opprettet, endret, endret_agent from klient) k",
+    )
+    .fetch_one(&t.db)
+    .await?;
+    Ok(Json(json_fra(tekst)))
 }
 
 /// `PUT api/rettigheter/{slug}`: `navn` og `aktiv`. En inaktiv rettighet
@@ -120,10 +204,14 @@ pub async fn endre_rettighet(
         felter.push("aktiv");
     }
     if !felter.is_empty() {
-        sqlx::query("update rettighet set navn = $2, aktiv = $3, endret = now() where slug = $1")
+        sqlx::query(
+            "update rettighet set navn = $2, aktiv = $3, endret = now(), endret_av = $4, endret_agent = null \
+             where slug = $1",
+        )
             .bind(&slug)
             .bind(&navn)
             .bind(aktiv)
+            .bind(inn.person_id)
             .execute(&mut *tx)
             .await?;
         hendelse::skriv(&mut *tx, Some(inn.person_id), "rettighet.endret", Some(&format!("rettighet:{slug}")), None,

@@ -500,8 +500,9 @@ pub async fn lagre_klient(
     navn: &str,
     adresser: &[String],
     hemmelighet: Option<String>,
+    agent: &str,
 ) -> Result<Result<String, String>, sqlx::Error> {
-    if let Some(feil) = klient_feil(id, navn, adresser) {
+    if let Some(feil) = klient_feil(id, navn, adresser).or_else(|| crate::tilgangsstyring::agent_feil(agent)) {
         return Ok(Err(feil));
     }
     let hemmelighet = match hemmelighet.map(|h| h.trim().to_string()) {
@@ -509,7 +510,7 @@ pub async fn lagre_klient(
         Some(_) => return Ok(Err("Hemmeligheten må ha minst 32 tegn".into())),
         None => tilfeldig(),
     };
-    skriv_klient(db, id, navn, adresser, Some(sha(&hemmelighet))).await?;
+    skriv_klient(db, id, navn, adresser, Some(sha(&hemmelighet)), agent).await?;
     Ok(Ok(hemmelighet))
 }
 
@@ -520,11 +521,12 @@ pub async fn lagre_offentlig_klient(
     id: &str,
     navn: &str,
     adresser: &[String],
+    agent: &str,
 ) -> Result<Result<(), String>, sqlx::Error> {
-    if let Some(feil) = klient_feil(id, navn, adresser) {
+    if let Some(feil) = klient_feil(id, navn, adresser).or_else(|| crate::tilgangsstyring::agent_feil(agent)) {
         return Ok(Err(feil));
     }
-    skriv_klient(db, id, navn, adresser, None).await?;
+    skriv_klient(db, id, navn, adresser, None, agent).await?;
     Ok(Ok(()))
 }
 
@@ -541,24 +543,54 @@ fn klient_feil(id: &str, navn: &str, adresser: &[String]) -> Option<String> {
     None
 }
 
-/// `hash` er `None` for en offentlig klient.
-async fn skriv_klient(db: &PgPool, id: &str, navn: &str, adresser: &[String], hash: Option<String>) -> Result<(), sqlx::Error> {
+/// `hash` er `None` for en offentlig klient. `agent` er Drengr'en agenten
+/// som registrerer, arbeider i (`--av`).
+async fn skriv_klient(
+    db: &PgPool,
+    id: &str,
+    navn: &str,
+    adresser: &[String],
+    hash: Option<String>,
+    agent: &str,
+) -> Result<(), sqlx::Error> {
     let offentlig = hash.is_none();
     let mut tx = db.begin().await?;
     sqlx::query(
-        "insert into klient (id, navn, adresser, hemmelighet_hash, offentlig) values ($1, $2, $3, $4, $5) \
+        "insert into klient (id, navn, adresser, hemmelighet_hash, offentlig, endret_agent) \
+         values ($1, $2, $3, $4, $5, $6) \
          on conflict (id) do update set navn = excluded.navn, adresser = excluded.adresser, \
-           hemmelighet_hash = excluded.hemmelighet_hash, offentlig = excluded.offentlig, aktiv = true",
+           hemmelighet_hash = excluded.hemmelighet_hash, offentlig = excluded.offentlig, aktiv = true, \
+           endret = now(), endret_agent = excluded.endret_agent",
     )
     .bind(id)
     .bind(navn.trim())
     .bind(adresser)
     .bind(hash)
     .bind(offentlig)
+    .bind(agent)
     .execute(&mut *tx)
     .await?;
-    hendelse::skriv(&mut *tx, None, "klient.lagret", Some(&format!("klient:{id}")), None,
+    hendelse::skriv_agent(&mut *tx, agent, "klient.lagret", Some(&format!("klient:{id}")),
         Some(json!({ "adresser": adresser, "offentlig": offentlig }))).await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// `tjeneste klient av`: slår av en tjeneste. Gir `false` når den ikke finnes.
+pub async fn sla_av_klient(db: &PgPool, id: &str, agent: &str) -> Result<Result<bool, String>, sqlx::Error> {
+    if let Some(feil) = crate::tilgangsstyring::agent_feil(agent) {
+        return Ok(Err(feil));
+    }
+    let mut tx = db.begin().await?;
+    let r = sqlx::query("update klient set aktiv = false, endret = now(), endret_agent = $2 where id = $1")
+        .bind(id)
+        .bind(agent)
+        .execute(&mut *tx)
+        .await?;
+    if r.rows_affected() != 1 {
+        return Ok(Ok(false));
+    }
+    hendelse::skriv_agent(&mut *tx, agent, "klient.av", Some(&format!("klient:{id}")), None).await?;
+    tx.commit().await?;
+    Ok(Ok(true))
 }

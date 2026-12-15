@@ -168,9 +168,11 @@ Levert og prøvd i kode, sjekk og prøveutgave, og bygd i drift 13.12.2026
 - [x] Domenebundet SMS-kode (`@kontakter.kode15.app #123456`), så telefonen
       kan fylle inn koden selv.
 - [x] OpenID Connect: oppsett, JWKS (ES256), authorize med PKCE, token,
-      userinfo og logout. Klienter med `tjeneste klient ny|liste|av`.
+      userinfo og logout. Klienter med `tjeneste klient ny|liste|av`
+      (`ny` og `av` krever `--av <drengr>` fra 15.12.2026).
 - [x] Ingen utsending: `endret`-køen til Nøkkel er borte, og tjenestene
-      melder ikke inn rettigheter. Super admin lager rettighetene.
+      melder ikke inn rettigheter. Super admin lager rettighetene. Fra
+      15.12.2026 registrerer også agenten dem, se «Registrert av agenten».
 - [x] Sesjonskapselen gjelder fra roten (`Path=/`, eller `/web/` bak
       Ravnkodr), så den følger med til `oidc/`. Den gamle kapselen på
       `/api` fjernes ved neste innlogging eller utlogging.
@@ -248,6 +250,43 @@ rutr-gateway uten CORS, og klienter med hemmelighet virker som før.
       `https://rutr-gateway.kode15.app/oidc/tilbake`. Ukjent kode gjennom
       `rutr-gateway.kode15.app/auth/token` gir `invalid_grant`.
 - [x] Peker til `rutr-gateway` om at klienten er registrert.
+
+## Registrert av agenten, og to logoer (15.12.2026)
+
+Bestilt av Jørn i `rutr-gateway`-chatten, etter at `deploi-dns` ble koblet
+til innloggingen uten å synes under Tilgangsstyring → Rettigheter: den var
+bare klient og spurte etter `kontakter:alt`.
+
+- [x] Regelen: agenten som kobler en Drengr til innloggingen, registrerer
+      rettighetene og klienten i Kontakter selv, og oppgir hvem den er med
+      `--av <drengr>` (Drengr'en agenten arbeider i). Kontakter viser når
+      og av hvem. Fasit: `docs/koble-til-kontakter.md`, punkt 2 og 3.
+- [x] `tjeneste rettighet ny <drengr> <kortnavn> "<navn>" --av <drengr>` og
+      `tjeneste rettighet liste [<drengr>]`. Registreringen legger ikke
+      rettigheten i noen rolle. Det gjør super admin.
+- [x] `tjeneste klient ny` og `klient av` krever `--av`. Uten den stopper
+      kommandoen med en forklaring.
+- [x] Migreringen 0007: `hendelse.agent`, `rettighet.endret_av` og
+      `endret_agent`, `klient.endret` og `endret_agent`. Det som var
+      registrert før, står uten «av hvem».
+- [x] `--av` kan ikke kontrolleres: alle som kan kjøre `docker exec` på
+      raven, kan skrive hva som helst. Den er en opplysning i loggen, ikke
+      en adgangskontroll.
+- [x] Tilgangsstyring → Rettigheter viser, per Drengr, tjenesten som
+      logger inn gjennom Kontakter (type, adresser, når og av hvem) og
+      «Registrert» på hver rettighet. Også Drengir som bare er klient,
+      står der. `GET api/tjenester` (super admin).
+- [x] Loggen viser «agenten i <drengr>» der en agent har gjort endringen.
+- [x] Topplinjen har to logoer: hovedlogoen til `https://kode15.no` og
+      domenelogoen til `https://kode15.app`. Tittelen «Kontakter» går til
+      startsiden i Kontakter.
+- [x] Prøve (Jørn: «en kreativ test»): brødsmulene begynner med en gaffel,
+      `kode15.no` og `kode15.app` over hverandre med streker som løper
+      sammen foran «Kontakter». Den avviker fra `.k15-smuler` i
+      webprofilen, som har ett ledd per nivå. Blir den stående, hører den
+      hjemme i webprofilen (`raven-platform/webprofil-kode15/`) og ikke
+      bare her.
+- [x] `web/kode15-logo.png` er kopiert fra webprofilen.
 
 ## Grenser
 

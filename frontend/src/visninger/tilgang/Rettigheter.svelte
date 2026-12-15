@@ -3,10 +3,11 @@
   import { app } from '../../lib/app.svelte'
   import { Sender } from '../../lib/sender.svelte'
   import { siden } from '../../lib/tid'
-  import type { Rettighet } from '../../lib/typer'
+  import type { Rettighet, Tjeneste } from '../../lib/typer'
   import Merke from '../../komponenter/Merke.svelte'
 
   let rettigheter = $state<Rettighet[]>([])
+  let tjenester = $state<Tjeneste[]>([])
   let feil = $state('')
 
   // `null`: ingen skjema. '': ny rettighet. Ellers slugen som redigeres.
@@ -18,12 +19,21 @@
   let skjemafeil = $state('')
   const sender = new Sender()
 
+  // En Drengr står her når den har rettigheter, eller når den logger inn
+  // gjennom Kontakter uten egne rettigheter.
   const per_drengr = $derived(
-    [...new Set(rettigheter.map((r) => r.drengr))].map((d) => ({
+    [...new Set([...rettigheter.map((r) => r.drengr), ...tjenester.map((t) => t.id)])].sort().map((d) => ({
       drengr: d,
       liste: rettigheter.filter((r) => r.drengr === d),
+      tjeneste: tjenester.find((t) => t.id === d) ?? null,
     })),
   )
+
+  /** Hvem som sist registrerte eller endret: en person i flaten, eller en agent. */
+  function hvem(x: { endret_av_navn?: string | null; endret_agent: string | null }): string {
+    if (x.endret_av_navn) return x.endret_av_navn
+    return x.endret_agent ? `agenten i ${x.endret_agent}` : ''
+  }
   const kjente_drengr = $derived([...new Set(rettigheter.map((r) => r.drengr))].filter((d) => d !== 'kontakter'))
 
   function apne(r: Rettighet | null) {
@@ -67,13 +77,19 @@
       .hent<Rettighet[]>('api/rettigheter')
       .then((r) => (rettigheter = r))
       .catch((x) => (feil = melding(x)))
+    api
+      .hent<Tjeneste[]>('api/tjenester')
+      .then((t) => (tjenester = t))
+      .catch((x) => (feil = melding(x)))
   })
 </script>
 
 <div class="topp">
   <p class="svak">
     Katalogen over det tjenestene kan gi adgang til, for eksempel <code>nokkel:port</code>. Kontakter er fasiten:
-    tjenestene spør Kontakter om en person har en rettighet nå. En inaktiv rettighet gjelder ikke for noen.
+    tjenestene spør Kontakter om en person har en rettighet nå. En inaktiv rettighet gjelder ikke for noen. Agenten
+    som kobler en tjeneste til innloggingen, registrerer tjenesten og rettighetene her. Ingen har en rettighet før
+    den ligger i en rolle.
   </p>
   <button type="button" class="k15-btn k15-btn-primary liten" onclick={() => apne(null)}>Ny rettighet</button>
 </div>
@@ -116,6 +132,15 @@
 
 {#each per_drengr as d (d.drengr)}
   <h3>{d.drengr}</h3>
+  {#if d.tjeneste}
+    <p class="svak innlogging">
+      {d.tjeneste.aktiv ? 'Logger inn gjennom Kontakter' : 'Innloggingen gjennom Kontakter er slått av'}
+      som «{d.tjeneste.navn}». Registrert {siden(d.tjeneste.endret)}{hvem(d.tjeneste) ? ` av ${hvem(d.tjeneste)}` : ''}.
+    </p>
+  {/if}
+  {#if d.liste.length === 0}
+    <p class="svak innlogging">Ingen egne rettigheter: alle som er logget inn, slipper til.</p>
+  {:else}
   <table class="tabell">
     <thead>
       <tr><th>Rettighet</th><th>Navn</th><th>Roller</th><th class="skjul-smal">Endret</th><th>Status</th></tr>
@@ -132,7 +157,10 @@
           <td><code>{r.slug}</code></td>
           <td>{r.navn}</td>
           <td>{r.antall_roller}</td>
-          <td class="skjul-smal">{siden(r.endret)}</td>
+          <td class="skjul-smal">
+            {siden(r.endret)}
+            {#if hvem(r)}<span class="svak hvem">av {hvem(r)}</span>{/if}
+          </td>
           <td>
             {#if fast}
               <Merke merke={{ signal: 'gra', tekst: 'Fast' }} />
@@ -147,6 +175,7 @@
       {/each}
     </tbody>
   </table>
+  {/if}
 {/each}
 
 <style>
@@ -182,5 +211,11 @@
   code {
     font-size: 13px;
     color: var(--k15-blaagraa-mork);
+  }
+  .innlogging {
+    margin: 0 0 8px;
+  }
+  .hvem {
+    display: block;
   }
 </style>

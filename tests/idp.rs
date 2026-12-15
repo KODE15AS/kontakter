@@ -47,7 +47,7 @@ async fn get(o: &O, sti: &str, cookie: Option<&str>) -> Svar {
 
 async fn idp() -> O {
     let o = oppsett_med(|t| t.utsteder = Some(UTSTEDER.to_string())).await;
-    tjeneste::oidc::lagre_klient(&o.pool, "nokkel", "Nøkkel", &[ADRESSE.to_string()], Some(HEMMELIGHET.to_string()))
+    tjeneste::oidc::lagre_klient(&o.pool, "nokkel", "Nøkkel", &[ADRESSE.to_string()], Some(HEMMELIGHET.to_string()), "nokkel")
         .await
         .unwrap()
         .unwrap();
@@ -250,7 +250,7 @@ const KART: &str = "https://rutr-gateway.kode15.app/oidc/tilbake";
 
 async fn med_kart() -> O {
     let o = idp().await;
-    tjeneste::oidc::lagre_offentlig_klient(&o.pool, "rutr-gateway", "Kart over drengene", &[KART.to_string()])
+    tjeneste::oidc::lagre_offentlig_klient(&o.pool, "rutr-gateway", "Kart over drengene", &[KART.to_string()], "rutr-gateway")
         .await
         .unwrap()
         .unwrap();
@@ -397,7 +397,7 @@ async fn oppsettet_har_none_og_databasen_blander_ikke_klienttypene() {
     assert!(blandet.is_err());
 
     // Bytte type med `ny` fjerner den gamle hemmeligheten.
-    tjeneste::oidc::lagre_offentlig_klient(&o.pool, "nokkel", "Nøkkel", &[ADRESSE.to_string()]).await.unwrap().unwrap();
+    tjeneste::oidc::lagre_offentlig_klient(&o.pool, "nokkel", "Nøkkel", &[ADRESSE.to_string()], "nokkel").await.unwrap().unwrap();
     let hash: Option<String> = sqlx::query_scalar("select hemmelighet_hash from klient where id = 'nokkel'")
         .fetch_one(&o.pool)
         .await
@@ -473,7 +473,7 @@ async fn klienten_må_ha_https_og_lang_nok_hemmelighet() {
     let lagre = |id: &'static str, a: &'static str, h: Option<&'static str>| {
         let pool = o.pool.clone();
         async move {
-            tjeneste::oidc::lagre_klient(&pool, id, "X", &[a.to_string()], h.map(String::from)).await.unwrap()
+            tjeneste::oidc::lagre_klient(&pool, id, "X", &[a.to_string()], h.map(String::from), "prove").await.unwrap()
         }
     };
     assert!(lagre("x", "http://nokkel.kode15.app/", None).await.is_err());

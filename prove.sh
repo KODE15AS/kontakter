@@ -75,7 +75,7 @@ TEKST
     docker exec kontakter-prove tjeneste admin "Tjeneste Admin" 40000005 >/dev/null 2>&1 || true
     docker exec kontakter-prove tjeneste admin "Utlogging Admin" 40000006 >/dev/null 2>&1 || true
     echo prove-klient-hemmelighet-0123456789abcdef | docker exec -i kontakter-prove \
-      tjeneste klient ny prove "Prøvetjeneste" https://tjeneste.prove/tilbake --hemmelighet-fra-stdin >/dev/null
+      tjeneste klient ny prove "Prøvetjeneste" https://tjeneste.prove/tilbake --hemmelighet-fra-stdin --av kontakter >/dev/null
     docker logs -f kontakter-prove >prove-bilder/kontakter-prove.log 2>&1 &
     FOLGER=$!
     trap 'kill $FOLGER 2>/dev/null || true' EXIT

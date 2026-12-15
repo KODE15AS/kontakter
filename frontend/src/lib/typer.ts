@@ -128,7 +128,23 @@ export type Rettighet = {
   navn: string
   aktiv: boolean
   endret: string
+  /** Personen som sist laget eller endret den i flaten. */
+  endret_av_navn: string | null
+  /** Drengr'en agenten som registrerte den fra kommandolinjen, arbeider i. */
+  endret_agent: string | null
   antall_roller: number
+}
+
+/** En tjeneste (Drengr) som logger inn gjennom Kontakter. */
+export type Tjeneste = {
+  id: string
+  navn: string
+  adresser: string[]
+  aktiv: boolean
+  offentlig: boolean
+  opprettet: string
+  endret: string
+  endret_agent: string | null
 }
 
 export type Rolle = {
@@ -174,6 +190,8 @@ export type Hendelse = {
   detaljer: unknown
   utfort_av: number | null
   utfort_av_navn: string | null
+  /** Drengr'en agenten arbeider i, når hendelsen kom fra kommandolinjen. */
+  agent: string | null
 }
 
 export type Synkresultat = {

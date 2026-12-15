@@ -167,3 +167,117 @@ async fn roller_og_grupper_valideres() {
     let rettigheter = o.get("/api/rettigheter").await.1;
     assert!(rettigheter.as_array().unwrap().iter().any(|r| r["slug"] == "kontakter:eget-firma"));
 }
+
+// --- Hvem som registrerte (Jørn 15.12.2026) -----------------------------------
+
+#[tokio::test]
+async fn agenten_registrerer_rettigheten_og_det_står_når_og_av_hvem() {
+    let l = leietager().await;
+    let o = &l.o;
+    let registrer = |drengr: &'static str, kortnavn: &'static str, navn: &'static str, av: &'static str| {
+        let pool = o.pool.clone();
+        async move { tjeneste::tilgangsstyring::registrer_rettighet(&pool, drengr, kortnavn, navn, av).await.unwrap() }
+    };
+
+    // Agenten i rutr-gateway kobler deploi-dns til innloggingen.
+    let r = registrer("deploi-dns", "godkjenn", " Godkjenne bestillinger ", "rutr-gateway").await;
+    assert_eq!(r, Ok("deploi-dns:godkjenn".to_string()));
+    let finn = |alle: serde_json::Value, slug: &str| {
+        alle.as_array().unwrap().iter().find(|r| r["slug"] == slug).cloned().unwrap()
+    };
+    let ny = finn(o.get("/api/rettigheter").await.1, "deploi-dns:godkjenn");
+    assert_eq!(ny["navn"], "Godkjenne bestillinger");
+    assert_eq!(ny["drengr"], "deploi-dns");
+    assert_eq!(ny["aktiv"], true);
+    assert!(ny["endret"].is_string());
+    assert_eq!(ny["endret_agent"], "rutr-gateway");
+    assert!(ny["endret_av_navn"].is_null());
+    // Registreringen gir ingen tilgang: rettigheten ligger ikke i noen rolle.
+    assert_eq!(ny["antall_roller"], 0);
+    let harden: i64 = sqlx::query_scalar("select count(*) from gjeldende_rettighet where rettighet = 'deploi-dns:godkjenn'")
+        .fetch_one(&o.pool).await.unwrap();
+    assert_eq!(harden, 0);
+
+    // Loggen har agenten der personen ellers står.
+    let logg = o.get("/api/logg").await.1;
+    let h = logg.as_array().unwrap().iter().find(|h| h["gjelder"] == "rettighet:deploi-dns:godkjenn").cloned().unwrap();
+    assert_eq!(h["hva"], "rettighet.opprettet");
+    assert_eq!(h["agent"], "rutr-gateway");
+    assert!(h["utfort_av"].is_null());
+    // Firma-admin ser ikke agentens hendelser.
+    let lises = l.lise.get("/api/logg").await.1;
+    assert!(lises.as_array().unwrap().iter().all(|h| h["agent"].is_null()));
+
+    // Samme regler som i flaten, og --av må være en Drengr.
+    assert_eq!(registrer("deploi-dns", "godkjenn", "En gang til", "rutr-gateway").await,
+        Err("Rettigheten deploi-dns:godkjenn finnes alt".to_string()));
+    assert_eq!(registrer("kontakter", "alt-mulig", "X", "rutr-gateway").await,
+        Err("Rettighetene til Kontakter er faste".to_string()));
+    assert!(registrer("Deploi DNS", "godkjenn", "X", "rutr-gateway").await.is_err());
+    assert!(registrer("deploi-dns", "God Kjenn", "X", "rutr-gateway").await.is_err());
+    assert!(registrer("deploi-dns", "synk", "  ", "rutr-gateway").await.is_err());
+    assert!(registrer("deploi-dns", "synk", "Starte synk", "").await.is_err());
+    assert!(registrer("deploi-dns", "synk", "Starte synk", "Jørn Watvedt").await.is_err());
+    let antall: i64 = sqlx::query_scalar("select count(*) from rettighet where drengr = 'deploi-dns'")
+        .fetch_one(&o.pool).await.unwrap();
+    assert_eq!(antall, 1);
+
+    // En rettighet laget i flaten viser personen.
+    let r = o.post("/api/rettigheter", json!({"drengr": "nokkel", "slug": "port", "navn": "Porten"})).await;
+    assert_eq!(r.0, 200, "{:?}", r.1);
+    assert_eq!(r.1["endret_av_navn"], "Prøve Admin");
+    assert!(r.1["endret_agent"].is_null());
+
+    // Endrer super admin agentens rettighet, er det super admin som står der.
+    let r = o.put("/api/rettigheter/deploi-dns:godkjenn", json!({"navn": "Godkjenne innkjøp"})).await;
+    assert_eq!(r.0, 200, "{:?}", r.1);
+    assert_eq!(r.1["endret_av_navn"], "Prøve Admin");
+    assert!(r.1["endret_agent"].is_null());
+    // De faste rettighetene har ingen utfører.
+    let fast = finn(o.get("/api/rettigheter").await.1, "kontakter:alt");
+    assert!(fast["endret_agent"].is_null() && fast["endret_av_navn"].is_null());
+}
+
+#[tokio::test]
+async fn tjenestene_vises_for_super_admin_med_når_og_av_hvilken_agent() {
+    let l = leietager().await;
+    let o = &l.o;
+    let adresse = vec!["https://deploi-dns.kode15.app/oidc/tilbake".to_string()];
+    assert_eq!(o.get("/api/tjenester").await.1, json!([]));
+
+    tjeneste::oidc::lagre_offentlig_klient(&o.pool, "deploi-dns", "DNS", &adresse, "rutr-gateway")
+        .await.unwrap().unwrap();
+    let (status, liste) = o.get("/api/tjenester").await;
+    assert_eq!(status, 200);
+    let t = &liste[0];
+    assert_eq!(t["id"], "deploi-dns");
+    assert_eq!(t["navn"], "DNS");
+    assert_eq!(t["aktiv"], true);
+    assert_eq!(t["offentlig"], true);
+    assert_eq!(t["endret_agent"], "rutr-gateway");
+    assert!(t["endret"].is_string() && t["opprettet"].is_string());
+    assert!(t.get("hemmelighet_hash").is_none(), "hemmeligheten vises aldri");
+
+    // Uten en Drengr i --av lagres ingenting.
+    assert!(tjeneste::oidc::lagre_offentlig_klient(&o.pool, "nokkel", "Nøkkel", &adresse, "").await.unwrap().is_err());
+    assert!(tjeneste::oidc::lagre_klient(&o.pool, "nokkel", "Nøkkel", &adresse, None, "En Agent").await.unwrap().is_err());
+    assert_eq!(o.get("/api/tjenester").await.1.as_array().unwrap().len(), 1);
+
+    // Slås tjenesten av, står det hvem som gjorde det.
+    assert_eq!(tjeneste::oidc::sla_av_klient(&o.pool, "deploi-dns", "deploi-dns").await.unwrap(), Ok(true));
+    assert_eq!(tjeneste::oidc::sla_av_klient(&o.pool, "finnes-ikke", "deploi-dns").await.unwrap(), Ok(false));
+    assert!(tjeneste::oidc::sla_av_klient(&o.pool, "deploi-dns", "").await.unwrap().is_err());
+    let t = &o.get("/api/tjenester").await.1[0];
+    assert_eq!(t["aktiv"], false);
+    assert_eq!(t["endret_agent"], "deploi-dns");
+    let logg = o.get("/api/logg").await.1;
+    let hva: Vec<(String, String)> = logg.as_array().unwrap().iter()
+        .filter(|h| h["gjelder"] == "klient:deploi-dns")
+        .map(|h| (h["hva"].as_str().unwrap().to_string(), h["agent"].as_str().unwrap().to_string()))
+        .collect();
+    assert!(hva.contains(&("klient.lagret".to_string(), "rutr-gateway".to_string())));
+    assert!(hva.contains(&("klient.av".to_string(), "deploi-dns".to_string())));
+
+    // Bare super admin ser tjenestene.
+    assert_eq!(l.lise.get("/api/tjenester").await.0, 403);
+}

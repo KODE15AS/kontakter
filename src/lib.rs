@@ -164,6 +164,7 @@ pub fn app(tilstand: Tilstand) -> Router {
         .route("/api/tildelinger/{id}/angre", post(tildeling::angre))
         .route("/api/rettigheter", get(tilgangsstyring::rettigheter).post(tilgangsstyring::ny_rettighet))
         .route("/api/rettigheter/{slug}", put(tilgangsstyring::endre_rettighet))
+        .route("/api/tjenester", get(tilgangsstyring::tjenester))
         .route("/api/roller", get(tilgangsstyring::roller).post(tilgangsstyring::ny_rolle))
         .route("/api/roller/{id}", put(tilgangsstyring::endre_rolle))
         .route("/api/grupper", get(tilgangsstyring::grupper).post(tilgangsstyring::ny_gruppe))

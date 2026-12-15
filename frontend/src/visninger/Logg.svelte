@@ -43,6 +43,7 @@
     'passkey.fjernet': 'Passkey fjernet',
     'oidc.innlogging': 'Logget inn i en tjeneste',
     'klient.lagret': 'Tjeneste registrert for innlogging',
+    'klient.av': 'Tjeneste slått av for innlogging',
   }
 
   function tekst(hva: string): string {
@@ -60,7 +61,13 @@
     return Array.isArray(f) ? f.join(', ') : ''
   }
 
-  const vist = $derived(hendelser.filter((h) => treff(sok, [tekst(h.hva), h.hva, h.utfort_av_navn, h.gjelder])))
+  function hvem(h: Hendelse): string {
+    if (h.utfort_av_navn) return h.utfort_av_navn
+    if (h.utfort_av) return `person ${h.utfort_av}`
+    return h.agent ? `agenten i ${h.agent}` : 'systemet'
+  }
+
+  const vist = $derived(hendelser.filter((h) => treff(sok, [tekst(h.hva), h.hva, hvem(h), h.gjelder])))
 
   $effect(() => {
     void app.versjon
@@ -94,7 +101,7 @@
       {#each vist as h (h.id)}
         <tr>
           <td class="tid">{vis_tid(h.tid)}</td>
-          <td>{h.utfort_av_navn ?? (h.utfort_av ? `person ${h.utfort_av}` : 'systemet')}</td>
+          <td>{hvem(h)}</td>
           <td>
             {tekst(h.hva)}
             {#if felter(h.detaljer)}<span class="svak">({felter(h.detaljer)})</span>{/if}

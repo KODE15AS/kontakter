@@ -123,11 +123,30 @@
 
 <svelte:window onkeydown={tast} />
 
+<!-- Brødsmulene begynner med en gaffel: det er to veier hit, fra
+     hoveddomenet kode15.no og fra driftsdomenet kode15.app. -->
+{#snippet gaffel()}
+  <span class="gaffel" role="group" aria-label="To veier hit">
+    <a href="https://kode15.no">kode15.no</a>
+    <a href="https://kode15.app">kode15.app</a>
+  </span>
+  <svg class="gaffelstrek" viewBox="0 0 30 36" aria-hidden="true">
+    <path d="M1 9 C 15 9, 13 18, 27 18" />
+    <path d="M1 27 C 15 27, 13 18, 27 18" />
+    <circle cx="27" cy="18" r="2.5" />
+  </svg>
+{/snippet}
+
 <header class="k15-header topplinje">
-  <a href="#/" class="logolenke">
-    <img class="k15-logo logo" src="kode15-app-logo.png" alt="KODE15" />
+  <!-- To logoer (Jørn 15.12.2026): hovedlogoen går til kode15.no,
+       domenelogoen til kode15.app. Tittelen går til Kontakters startside. -->
+  <a href="https://kode15.no" class="logolenke" aria-label="Til kode15.no">
+    <img class="k15-logo logo" src="kode15-logo.png" alt="KODE15" />
   </a>
-  <h1 class="tittel">Kontakter</h1>
+  <a href="https://kode15.app" class="logolenke app" aria-label="Til kode15.app">
+    <img class="k15-logo logo" src="kode15-app-logo.png" alt="KODE15.app" />
+  </a>
+  <h1 class="tittel"><a href="#/">Kontakter</a></h1>
   {#if app.meg && !admin}
     <div class="hoyre">
       <button type="button" class="bruker navneknapp" onclick={() => (app.min_innlogging = true)}>{app.meg.navn}</button>
@@ -168,8 +187,16 @@
   {#if !lastet}
     <p>Laster …</p>
   {:else if !app.meg}
+    <nav class="k15-smuler" aria-label="Brødsmuler">
+      {@render gaffel()}
+      <span class="naa" aria-current="page">Kontakter</span>
+    </nav>
     <Innlogging ved_innlogget={hent_meg} {passkey_mulig} />
   {:else if !admin}
+    <nav class="k15-smuler" aria-label="Brødsmuler">
+      {@render gaffel()}
+      <span class="naa" aria-current="page">Kontakter</span>
+    </nav>
     <section class="k15-card bare-innlogget">
       <span class="k15-kicker">KODE15</span>
       <h2>Du er logget inn, {app.meg.navn}</h2>
@@ -184,7 +211,12 @@
   {:else}
     {#if vis_tilbud}<PasskeyTilbud onferdig={() => (vis_tilbud = false)} />{/if}
     <nav class="k15-smuler" aria-label="Brødsmuler">
-      <a href="#/">Kontakter</a>
+      {@render gaffel()}
+      {#if seksjon === 'start'}
+        <span class="naa" aria-current="page">Kontakter</span>
+      {:else}
+        <a href="#/">Kontakter</a>
+      {/if}
       {#if seksjon !== 'start'}
         <span class="skille">/</span>
         {#if rute.skuff}
