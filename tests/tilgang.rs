@@ -243,11 +243,11 @@ async fn tjenestene_vises_for_super_admin_med_når_og_av_hvilken_agent() {
     let l = leietager().await;
     let o = &l.o;
     let adresse = vec!["https://deploi-dns.kode15.app/oidc/tilbake".to_string()];
-    assert_eq!(o.get("/api/tjenester").await.1, json!([]));
+    assert_eq!(o.get("/api/klienter").await.1, json!([]));
 
     tjeneste::oidc::lagre_offentlig_klient(&o.pool, "deploi-dns", "DNS", &adresse, "rutr-gateway")
         .await.unwrap().unwrap();
-    let (status, liste) = o.get("/api/tjenester").await;
+    let (status, liste) = o.get("/api/klienter").await;
     assert_eq!(status, 200);
     let t = &liste[0];
     assert_eq!(t["id"], "deploi-dns");
@@ -261,13 +261,13 @@ async fn tjenestene_vises_for_super_admin_med_når_og_av_hvilken_agent() {
     // Uten en Drengr i --av lagres ingenting.
     assert!(tjeneste::oidc::lagre_offentlig_klient(&o.pool, "nokkel", "Nøkkel", &adresse, "").await.unwrap().is_err());
     assert!(tjeneste::oidc::lagre_klient(&o.pool, "nokkel", "Nøkkel", &adresse, None, "En Agent").await.unwrap().is_err());
-    assert_eq!(o.get("/api/tjenester").await.1.as_array().unwrap().len(), 1);
+    assert_eq!(o.get("/api/klienter").await.1.as_array().unwrap().len(), 1);
 
     // Slås tjenesten av, står det hvem som gjorde det.
     assert_eq!(tjeneste::oidc::sla_av_klient(&o.pool, "deploi-dns", "deploi-dns").await.unwrap(), Ok(true));
     assert_eq!(tjeneste::oidc::sla_av_klient(&o.pool, "finnes-ikke", "deploi-dns").await.unwrap(), Ok(false));
     assert!(tjeneste::oidc::sla_av_klient(&o.pool, "deploi-dns", "").await.unwrap().is_err());
-    let t = &o.get("/api/tjenester").await.1[0];
+    let t = &o.get("/api/klienter").await.1[0];
     assert_eq!(t["aktiv"], false);
     assert_eq!(t["endret_agent"], "deploi-dns");
     let logg = o.get("/api/logg").await.1;
@@ -279,5 +279,5 @@ async fn tjenestene_vises_for_super_admin_med_når_og_av_hvilken_agent() {
     assert!(hva.contains(&("klient.av".to_string(), "deploi-dns".to_string())));
 
     // Bare super admin ser tjenestene.
-    assert_eq!(l.lise.get("/api/tjenester").await.0, 403);
+    assert_eq!(l.lise.get("/api/klienter").await.0, 403);
 }

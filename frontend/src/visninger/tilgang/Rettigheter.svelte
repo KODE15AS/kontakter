@@ -78,7 +78,7 @@
       .then((r) => (rettigheter = r))
       .catch((x) => (feil = melding(x)))
     api
-      .hent<Tjeneste[]>('api/tjenester')
+      .hent<Tjeneste[]>('api/klienter')
       .then((t) => (tjenester = t))
       .catch((x) => (feil = melding(x)))
   })

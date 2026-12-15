@@ -51,5 +51,11 @@ innlogging med en ekte person er ikke prøvd av agenten.
 
 ## Kvittering fra kontakter
 
-- [ ] Bruken av `kontakter:alt` er godtatt, eller ny rettighet er laget
-- [ ] Dokumentet er oppdatert med de offentlige klientene
+- [x] Ny rettighet er laget (15.12.2026, Jørns beslutning): agenten
+      registrerer Drengr'ens egne rettigheter med `--av`, og andre Drengir
+      skal ikke spørre etter `kontakter:alt`. `deploi-dns:godkjenn` er
+      registrert av agenten i `rutr-gateway`, og klienten er registrert på
+      nytt med `--av rutr-gateway`. Rettigheten ligger ikke i noen rolle
+      ennå. `deploi-dns` bytter `OIDC_RETTIGHET` når super admin har lagt
+      den i en rolle Jørn har. Til da gjelder `kontakter:alt`.
+- [x] Dokumentet er oppdatert med de offentlige klientene

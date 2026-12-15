@@ -275,7 +275,7 @@ bare klient og spurte etter `kontakter:alt`.
 - [x] Tilgangsstyring → Rettigheter viser, per Drengr, tjenesten som
       logger inn gjennom Kontakter (type, adresser, når og av hvem) og
       «Registrert» på hver rettighet. Også Drengir som bare er klient,
-      står der. `GET api/tjenester` (super admin).
+      står der. `GET api/klienter` (super admin).
 - [x] Loggen viser «agenten i <drengr>» der en agent har gjort endringen.
 - [x] Topplinjen har to logoer: hovedlogoen til `https://kode15.no` og
       domenelogoen til `https://kode15.app`. Tittelen «Kontakter» går til

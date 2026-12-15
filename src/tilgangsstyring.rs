@@ -156,7 +156,7 @@ pub fn agent_feil(agent: &str) -> Option<String> {
     None
 }
 
-/// `GET api/tjenester`: tjenestene som logger inn gjennom Kontakter (OIDC),
+/// `GET api/klienter`: tjenestene som logger inn gjennom Kontakter (OIDC),
 /// med når de sist ble registrert og av hvilken agent. Bare lesing: de
 /// registreres fra kommandolinjen (`tjeneste klient`).
 pub async fn tjenester(
