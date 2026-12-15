@@ -55,7 +55,9 @@ innlogging med en ekte person er ikke prøvd av agenten.
       registrerer Drengr'ens egne rettigheter med `--av`, og andre Drengir
       skal ikke spørre etter `kontakter:alt`. `deploi-dns:godkjenn` er
       registrert av agenten i `rutr-gateway`, og klienten er registrert på
-      nytt med `--av rutr-gateway`. Rettigheten ligger ikke i noen rolle
-      ennå. `deploi-dns` bytter `OIDC_RETTIGHET` når super admin har lagt
-      den i en rolle Jørn har. Til da gjelder `kontakter:alt`.
+      nytt med `--av rutr-gateway`. Jørn bestemte samme dag at den skal
+      ligge i rollen «Jørn impersonated», som bare han har. Agenten i
+      `rutr-gateway` la den der med `tjeneste rolle rettighet`, og
+      `deploi-dns` spør etter `deploi-dns:godkjenn` fra 15.12.2026
+      (`OIDC_RETTIGHET` i `deploi-dns/docker-compose.yml`).
 - [x] Dokumentet er oppdatert med de offentlige klientene
