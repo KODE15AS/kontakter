@@ -38,10 +38,23 @@ skrive hva som helst der. Skriv derfor alltid riktig Drengr.
 admin kan fortsatt lage rettigheter i flaten, og da står personen der.
 
 Registreringen gir ingen tilgang. Rettigheten ligger ikke i noen rolle før
-**super admin legger den i en rolle** (for eksempel «gjest»), og hvem som
-får rollen, bestemmes av mennesker. Rollen «Super admin» har faste
+**super admin har bestemt hvilken rolle** (for eksempel «gjest»), og hvem
+som får rollen, bestemmes av mennesker. Rollen «Super admin» har faste
 rettigheter og kan ikke få nye. Begrensningen ligger i rollen: en gjest får
 en kort tildeling med sluttid og bare rettighetene rollen har.
+
+Super admin legger rettigheten i rollen under Tilgangsstyring → Roller.
+Har super admin sagt til agenten hvilken rolle det skal være, kan agenten
+gjøre det:
+
+    docker exec kontakter tjeneste rolle liste
+    docker exec kontakter tjeneste rolle rettighet <rolle> <drengr>:<slug> --av <drengr>
+
+Alle som har rollen, får rettigheten med det samme, så agenten gjør dette
+bare på beskjed fra super admin, og skriver i handoveren hvem som bestemte
+det. Agenten kan bare legge til. Å ta en rettighet ut av en rolle, og alt
+som gjelder Kontakters egne rettigheter og rollene «Super admin» og
+«Firma-admin», gjøres i flaten.
 
 Drengr'en melder ikke inn rettigheter mens den kjører:
 `PUT api/tjeneste/rettigheter/<drengr>` svarer 405. Bruk heller ikke

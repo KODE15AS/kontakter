@@ -189,7 +189,7 @@ async fn flaten_har_bare_relative_adresser_og_riktige_innholdstyper() {
     assert_eq!(css.status, 200);
     assert!(css.innholdstype.starts_with("text/css"), "{}", css.innholdstype);
 
-    let logo = hent(&ruter, "/kode15-app-logo.png").await;
+    let logo = hent(&ruter, "/kode15-logo.png").await;
     assert_eq!(logo.status, 200);
     assert_eq!(logo.innholdstype, "image/png");
 

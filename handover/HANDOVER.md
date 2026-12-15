@@ -277,16 +277,26 @@ bare klient og spurte etter `kontakter:alt`.
       «Registrert» på hver rettighet. Også Drengir som bare er klient,
       står der. `GET api/klienter` (super admin).
 - [x] Loggen viser «agenten i <drengr>» der en agent har gjort endringen.
-- [x] Topplinjen har to logoer: hovedlogoen til `https://kode15.no` og
-      domenelogoen til `https://kode15.app`. Tittelen «Kontakter» går til
-      startsiden i Kontakter.
-- [x] Prøve (Jørn: «en kreativ test»): brødsmulene begynner med en gaffel,
-      `kode15.no` og `kode15.app` over hverandre med streker som løper
-      sammen foran «Kontakter». Den avviker fra `.k15-smuler` i
-      webprofilen, som har ett ledd per nivå. Blir den stående, hører den
-      hjemme i webprofilen (`raven-platform/webprofil-kode15/`) og ikke
-      bare her.
+- [x] Topplinjen har én logo: hovedlogoen, som går til
+      `https://kode15.no`. To logoer ved siden av hverandre ble prøvd og
+      forkastet samme dag (Jørn: «ble ikke noe fint»). Domenelogoen
+      KODE15.app brukes på sidene der folk helst kommer fra kode15.app.
+      Tittelen «Kontakter» går til startsiden i Kontakter.
+- [x] Brødsmulene begynner med en gaffel: `kode15.no` og `kode15.app` over
+      hverandre med streker som løper sammen foran «Kontakter». Jørn
+      godkjente den 15.12 («fungerer bra»). Den avviker fra `.k15-smuler`
+      i webprofilen, som har ett ledd per nivå, og er meldt dit
+      (`raven-platform/handover/2026-12-15-peker-fra-rutr-gateway-gaffel-i-brodsmulene.md`).
 - [x] `web/kode15-logo.png` er kopiert fra webprofilen.
+      `web/kode15-app-logo.png` er tatt ut.
+- [x] `tjeneste rolle liste` og
+      `tjeneste rolle rettighet <rolle> <rettighet> --av <drengr>`: agenten
+      legger en rettighet i en rolle når super admin har sagt hvilken.
+      Bare å legge til, ikke Kontakters egne rettigheter og ikke de faste
+      rollene. Kommandolinjen har ingen bekreftelse på nytt, slik flaten
+      har; den som kan kjøre `docker exec` på raven, kan fra før lage en
+      super admin. Først brukt 15.12: Jørn ba agenten i `rutr-gateway`
+      legge `deploi-dns:godkjenn` i rollen «Jørn impersonated».
 
 ## Grenser
 

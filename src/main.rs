@@ -28,6 +28,7 @@ async fn main() -> ExitCode {
         }
         Some("klient") => admin_cli::klient(&args[2..]).await,
         Some("rettighet") => admin_cli::rettighet(&args[2..]).await,
+        Some("rolle") => admin_cli::rolle(&args[2..]).await,
         Some("liksom-regnskapssjef") => {
             // Bare for prøveutgaven.
             let port = std::env::var("LIKSOM_PORT")

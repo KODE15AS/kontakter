@@ -1,8 +1,8 @@
 //! Kommandolinjen: `tjeneste superadmin`, `tjeneste klient`,
-//! `tjeneste rettighet` og `tjeneste skjema` (lesende).
+//! `tjeneste rettighet`, `tjeneste rolle` og `tjeneste skjema` (lesende).
 //!
-//! `klient` og `rettighet` brukes av agenten som kobler en Drengr til
-//! innloggingen. Alt som endrer noe, krever `--av <drengr>`: Drengr'en
+//! `klient`, `rettighet` og `rolle` brukes av agenten som kobler en Drengr
+//! til innloggingen. Alt som endrer noe, krever `--av <drengr>`: Drengr'en
 //! agenten arbeider i. Det står i loggen og i Tilgangsstyring.
 
 use std::process::ExitCode;
@@ -431,6 +431,94 @@ arbeider i, og står i loggen og under Tilgangsstyring med tidspunktet.
 Rettigheten ligger ikke i noen rolle etter dette. Super admin legger den i
 en rolle under Tilgangsstyring, og først da har noen den.";
 
+const ROLLE_BRUK: &str = "Bruk:
+  tjeneste rolle liste
+  tjeneste rolle rettighet <rolle> <rettighet> --av <drengr>
+
+`rettighet` legger en rettighet i en rolle, for eksempel
+  tjeneste rolle rettighet jorn-impersonated deploi-dns:godkjenn --av rutr-gateway
+Alle som har rollen, får rettigheten med det samme. Gjør det bare når super
+admin har sagt hvilken rolle. <rolle> er kortnavnet fra `rolle liste`.
+
+Agenten kan bare legge til. Å ta en rettighet ut av en rolle, og alt som
+gjelder Kontakters egne rettigheter og rollene Super admin og Firma-admin,
+gjør super admin under Tilgangsstyring.";
+
+/// `tjeneste rolle …`: rollene, og å legge en rettighet i en rolle når super
+/// admin har bestemt hvilken.
+pub async fn rolle(args: &[String]) -> ExitCode {
+    let Ok((args, av)) = del_av(args) else {
+        eprintln!("{AV_MANGLER}\n\n{ROLLE_BRUK}");
+        return ExitCode::from(2);
+    };
+    match args.first().map(String::as_str) {
+        Some("liste") if args.len() == 1 => {
+            let pool = match pool().await {
+                Ok(p) => p,
+                Err(k) => return k,
+            };
+            // Antall personer som har rollen nå. Ingen navn skrives ut.
+            let rader: Result<Vec<(String, String, Vec<String>, i64)>, _> = sqlx::query_as(
+                "select r.slug, r.navn, \
+                        coalesce((select array_agg(rr.rettighet order by rr.rettighet) from rolle_rettighet rr \
+                                  where rr.rolle_id = r.id), '{}'), \
+                        (select count(distinct t.person_id) from tildeling t \
+                         where t.rolle_id = r.id \
+                           and (t.gyldig_til is null or t.gyldig_til > now())) \
+                 from rolle r order by r.slug",
+            )
+            .fetch_all(&pool)
+            .await;
+            match rader {
+                Ok(r) => {
+                    for (slug, navn, rettigheter, personer) in r {
+                        let hva = if rettigheter.is_empty() { "ingen rettigheter".to_string() } else { rettigheter.join(" ") };
+                        println!("{slug} ({navn}, {personer} personer): {hva}");
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(_) => {
+                    eprintln!("Databasefeil.");
+                    ExitCode::from(1)
+                }
+            }
+        }
+        Some("rettighet") if args.len() == 3 => {
+            let Some(av) = av else {
+                eprintln!("{AV_MANGLER}\n\n{ROLLE_BRUK}");
+                return ExitCode::from(2);
+            };
+            let pool = match pool().await {
+                Ok(p) => p,
+                Err(k) => return k,
+            };
+            match crate::tilgangsstyring::legg_rettighet_i_rolle(&pool, &args[1], &args[2], &av).await {
+                Ok(Ok(true)) => {
+                    println!("Rettigheten {} er lagt i rollen {} av agenten i {av}.", args[2], args[1]);
+                    println!("Alle som har rollen, har rettigheten nå.");
+                    ExitCode::SUCCESS
+                }
+                Ok(Ok(false)) => {
+                    println!("Rettigheten {} lå alt i rollen {}. Ingenting er endret.", args[2], args[1]);
+                    ExitCode::SUCCESS
+                }
+                Ok(Err(m)) => {
+                    eprintln!("{m}");
+                    ExitCode::from(1)
+                }
+                Err(_) => {
+                    eprintln!("Databasefeil. Ingenting er endret.");
+                    ExitCode::from(1)
+                }
+            }
+        }
+        _ => {
+            eprintln!("{ROLLE_BRUK}");
+            ExitCode::from(2)
+        }
+    }
+}
+
 /// `tjeneste rettighet …`: rettighetene Drengr'ene spør Kontakter om.
 pub async fn rettighet(args: &[String]) -> ExitCode {
     let Ok((args, av)) = del_av(args) else {
@@ -485,7 +573,7 @@ pub async fn rettighet(args: &[String]) -> ExitCode {
             match crate::tilgangsstyring::registrer_rettighet(&pool, &args[1], &args[2], &args[3], &av).await {
                 Ok(Ok(full)) => {
                     println!("Rettigheten {full} er registrert av agenten i {av}.");
-                    println!("Den ligger ikke i noen rolle ennå: super admin legger den i en rolle under Tilgangsstyring.");
+                    println!("Den ligger ikke i noen rolle ennå. Super admin bestemmer hvilken rolle (se tjeneste rolle).");
                     ExitCode::SUCCESS
                 }
                 Ok(Err(m)) => {

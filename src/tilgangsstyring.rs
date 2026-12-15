@@ -147,6 +147,61 @@ pub async fn registrer_rettighet(
     Ok(Ok(full))
 }
 
+/// `tjeneste rolle rettighet`: en agent legger en rettighet i en rolle, når
+/// super admin har sagt hvilken rolle. Alle som har rollen, får rettigheten
+/// med det samme. Agenten kan bare legge til, og bare rettigheter som hører
+/// til en annen Drengr enn Kontakter. Rollene med faste rettigheter røres
+/// ikke. `Ok(Ok(true))` når rettigheten ble lagt til, `Ok(Ok(false))` når
+/// den lå der fra før.
+pub async fn legg_rettighet_i_rolle(
+    db: &PgPool,
+    rolle: &str,
+    rettighet: &str,
+    agent: &str,
+) -> Result<Result<bool, String>, sqlx::Error> {
+    if let Some(feil) = agent_feil(agent) {
+        return Ok(Err(feil));
+    }
+    let mut tx = db.begin().await?;
+    let rad: Option<(i64, String)> = sqlx::query_as("select id, navn from rolle where slug = $1 for update")
+        .bind(rolle)
+        .fetch_optional(&mut *tx)
+        .await?;
+    let Some((id, _navn)) = rad else {
+        return Ok(Err(format!("Rollen {rolle} finnes ikke (se tjeneste rolle liste)")));
+    };
+    if FASTE.contains(&rolle) {
+        return Ok(Err("Rettighetene i denne rollen kan ikke endres".into()));
+    }
+    let funnet: Option<(String, bool)> = sqlx::query_as("select drengr, aktiv from rettighet where slug = $1")
+        .bind(rettighet)
+        .fetch_optional(&mut *tx)
+        .await?;
+    match funnet {
+        None => return Ok(Err(format!("Rettigheten {rettighet} finnes ikke (se tjeneste rettighet liste)"))),
+        Some((drengr, _)) if drengr == "kontakter" => {
+            return Ok(Err("Rettighetene til Kontakter legges bare i roller av super admin".into()));
+        }
+        Some((_, false)) => return Ok(Err(format!("Rettigheten {rettighet} er inaktiv"))),
+        Some(_) => {}
+    }
+    let lagt_til = sqlx::query(
+        "insert into rolle_rettighet (rolle_id, rettighet) values ($1, $2) on conflict do nothing",
+    )
+    .bind(id)
+    .bind(rettighet)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected()
+        == 1;
+    if lagt_til {
+        hendelse::skriv_agent(&mut *tx, agent, "rolle.endret", Some(&format!("rolle:{id}")),
+            Some(json!({ "felter": ["rettigheter"], "lagt_til": rettighet }))).await?;
+    }
+    tx.commit().await?;
+    Ok(Ok(lagt_til))
+}
+
 /// `--av` på kommandolinjen: Drengr'en agenten arbeider i, for eksempel
 /// `rutr-gateway`. Kontakter kan ikke kontrollere opplysningen.
 pub fn agent_feil(agent: &str) -> Option<String> {

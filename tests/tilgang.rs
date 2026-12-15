@@ -239,6 +239,67 @@ async fn agenten_registrerer_rettigheten_og_det_står_når_og_av_hvem() {
 }
 
 #[tokio::test]
+async fn agenten_legger_rettigheten_i_rollen_super_admin_har_pekt_på() {
+    let l = leietager().await;
+    let o = &l.o;
+    tjeneste::tilgangsstyring::registrer_rettighet(&o.pool, "deploi-dns", "godkjenn", "Godkjenne", "rutr-gateway")
+        .await.unwrap().unwrap();
+    let r = o.post("/api/roller", json!({"navn": "Jørn impersonated", "slug": "jorn-impersonated"})).await;
+    assert_eq!(r.0, 200, "{:?}", r.1);
+    let rolle_id = r.1["id"].as_i64().unwrap();
+    o.gi(l.gunn, l.firma, "jorn-impersonated", "uten").await;
+    let legg = |rolle: &'static str, rettighet: &'static str, av: &'static str| {
+        let pool = o.pool.clone();
+        async move { tjeneste::tilgangsstyring::legg_rettighet_i_rolle(&pool, rolle, rettighet, av).await.unwrap() }
+    };
+    let har = || async {
+        sqlx::query_scalar::<_, i64>(
+            "select count(*) from gjeldende_rettighet where rettighet = 'deploi-dns:godkjenn' and person_id = $1",
+        )
+        .bind(l.gunn)
+        .fetch_one(&o.pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(har().await, 0);
+
+    // Den som har rollen, får rettigheten med det samme.
+    assert_eq!(legg("jorn-impersonated", "deploi-dns:godkjenn", "rutr-gateway").await, Ok(true));
+    assert_eq!(har().await, 1);
+    let roller = o.get("/api/roller").await.1;
+    let rolle = roller.as_array().unwrap().iter().find(|r| r["slug"] == "jorn-impersonated").cloned().unwrap();
+    assert_eq!(rolle["rettigheter"], json!(["deploi-dns:godkjenn"]));
+
+    // En gang til endrer ingenting, og loggen har én linje med agenten.
+    assert_eq!(legg("jorn-impersonated", "deploi-dns:godkjenn", "rutr-gateway").await, Ok(false));
+    let logg = o.get("/api/logg").await.1;
+    let linjer: Vec<&serde_json::Value> = logg.as_array().unwrap().iter()
+        .filter(|h| h["hva"] == "rolle.endret" && h["gjelder"] == format!("rolle:{rolle_id}"))
+        .collect();
+    assert_eq!(linjer.len(), 1);
+    assert_eq!(linjer[0]["agent"], "rutr-gateway");
+    assert!(linjer[0]["utfort_av"].is_null());
+
+    // Agenten kan bare legge til, og ikke i de faste rollene eller av
+    // Kontakters egne rettigheter.
+    assert!(legg("finnes-ikke", "deploi-dns:godkjenn", "rutr-gateway").await.is_err());
+    assert!(legg("jorn-impersonated", "deploi-dns:finnes-ikke", "rutr-gateway").await.is_err());
+    assert!(legg("jorn-impersonated", "kontakter:eget-firma", "rutr-gateway").await.is_err());
+    assert!(legg("jorn-impersonated", "kontakter:alt", "rutr-gateway").await.is_err());
+    assert!(legg("super-admin", "deploi-dns:godkjenn", "rutr-gateway").await.is_err());
+    assert!(legg("firma-admin", "deploi-dns:godkjenn", "rutr-gateway").await.is_err());
+    assert!(legg("jorn-impersonated", "deploi-dns:godkjenn", "").await.is_err());
+
+    // En inaktiv rettighet legges ikke i en rolle.
+    tjeneste::tilgangsstyring::registrer_rettighet(&o.pool, "deploi-dns", "synk", "Synk", "rutr-gateway")
+        .await.unwrap().unwrap();
+    assert_eq!(o.put("/api/rettigheter/deploi-dns:synk", json!({"aktiv": false})).await.0, 200);
+    assert!(legg("jorn-impersonated", "deploi-dns:synk", "rutr-gateway").await.is_err());
+    assert_eq!(o.get("/api/roller").await.1.as_array().unwrap().iter()
+        .find(|r| r["slug"] == "jorn-impersonated").unwrap()["rettigheter"], json!(["deploi-dns:godkjenn"]));
+}
+
+#[tokio::test]
 async fn tjenestene_vises_for_super_admin_med_når_og_av_hvilken_agent() {
     let l = leietager().await;
     let o = &l.o;

@@ -138,13 +138,11 @@
 {/snippet}
 
 <header class="k15-header topplinje">
-  <!-- To logoer (Jørn 15.12.2026): hovedlogoen går til kode15.no,
-       domenelogoen til kode15.app. Tittelen går til Kontakters startside. -->
+  <!-- Én logo (Jørn 15.12.2026): hovedlogoen, som går til kode15.no. Veien
+       til kode15.app står i gaffelen i brødsmulene. Tittelen går til
+       Kontakters startside. -->
   <a href="https://kode15.no" class="logolenke" aria-label="Til kode15.no">
     <img class="k15-logo logo" src="kode15-logo.png" alt="KODE15" />
-  </a>
-  <a href="https://kode15.app" class="logolenke app" aria-label="Til kode15.app">
-    <img class="k15-logo logo" src="kode15-app-logo.png" alt="KODE15.app" />
   </a>
   <h1 class="tittel"><a href="#/">Kontakter</a></h1>
   {#if app.meg && !admin}

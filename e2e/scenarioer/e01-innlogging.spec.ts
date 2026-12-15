@@ -55,19 +55,14 @@ test('e01-innlogging', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Kontakter' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Logg inn' })).toBeVisible()
 
-  // To logoer: hovedlogoen til kode15.no og domenelogoen til kode15.app.
-  const logoer = page.locator('.topplinje a.logolenke')
-  await expect(logoer).toHaveCount(2)
-  for (const [i, src, href] of [
-    [0, 'kode15-logo.png', 'https://kode15.no'],
-    [1, 'kode15-app-logo.png', 'https://kode15.app'],
-  ] as const) {
-    const logo = logoer.nth(i).locator('img.logo')
-    await expect(logo).toBeVisible()
-    expect(await logo.evaluate((b: HTMLImageElement) => b.naturalWidth)).toBeGreaterThan(0)
-    expect(await logo.getAttribute('src')).toBe(src)
-    expect(await logoer.nth(i).getAttribute('href')).toBe(href)
-  }
+  // Én logo: hovedlogoen, som går til kode15.no.
+  const lenke = page.locator('.topplinje a.logolenke')
+  await expect(lenke).toHaveCount(1)
+  expect(await lenke.getAttribute('href')).toBe('https://kode15.no')
+  const logo = lenke.locator('img.logo')
+  await expect(logo).toBeVisible()
+  expect(await logo.evaluate((b: HTMLImageElement) => b.naturalWidth)).toBeGreaterThan(0)
+  expect(await logo.getAttribute('src')).toBe('kode15-logo.png')
   // Brødsmulene begynner med gaffelen: to veier hit.
   await expect(page.locator('.k15-smuler .gaffel a')).toHaveText(['kode15.no', 'kode15.app'])
   await page.waitForLoadState('networkidle')
