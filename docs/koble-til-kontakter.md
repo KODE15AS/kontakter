@@ -129,7 +129,12 @@ kan ikke holde på en hemmelighet. Den registreres som offentlig klient
   adresse, som `rutr-gateway` gjør med `/auth/token` til `oidc/token`.
 
 Offentlige klienter i drift: `rutr-gateway` (14.12.2026),
-`jorn-impersonated` (14.12.2026) og `deploi-dns` (15.12.2026).
+`jorn-impersonated` (14.12.2026), `deploi-dns` (15.12.2026) og `bitvordr`
+(15.12.2026).
+
+Trenger en Drengr å vite at personen logget inn med passkey og ikke kode
+på SMS, står det i `amr` i ID-tokenet: `["hwk", "user"]` for passkey,
+`["sms"]` for kode. `bitvordr` krever passkey for å lagre og levere.
 
 ## 4. Hvor lenge et svar gjelder, og utlogging
 
