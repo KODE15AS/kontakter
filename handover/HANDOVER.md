@@ -298,6 +298,39 @@ bare klient og spurte etter `kontakter:alt`.
       super admin. Først brukt 15.12: Jørn ba agenten i `rutr-gateway`
       legge `deploi-dns:godkjenn` i rollen «Jørn impersonated».
 
+## Hemmeligheter under Tilgangsstyring (15.12.2026)
+
+Jørn ba 15.12 agenten i `rutr-gateway` bygge veiviseren for hemmeligheter
+som femte fane under Tilgangsstyring. Hemmelighetene eies av Bitvordr;
+fasit for målbildet og avgjørelsene står i
+`bitvordr/handover/HANDOVER.md` («Veiviseren»).
+
+- [x] Fanen Hemmeligheter, `#/tilgang/hemmeligheter`
+      (`frontend/src/visninger/tilgang/Hemmeligheter.svelte` og
+      `Veiviser.svelte`). To innganger: «Venter på deg» (bestilt av en
+      agent) og «I bruk» (administratoren bytter selv). Tre steg: hva og
+      hvorfor, verdien, ta i bruk.
+- [x] Nettleseren kaller `https://bitvordr.kode15.app/api/` direkte, med
+      økten i Bitvordr (`frontend/src/lib/bitvordr.ts`). Verdien går
+      aldri gjennom Kontakter, og backenden her er ikke endret. Bitvordr
+      slipper bare til opphavet `https://kontakter.kode15.app` (`FLATER`
+      i `bitvordr/compose.yaml`), så fanen virker ikke i prøveutgaven
+      eller på andre adresser; den sier da fra.
+- [x] Tilgangen avgjøres av Bitvordr: `bitvordr:skriv` og passkey, sjekket
+      mot Kontakter før hvert skrivende kall. Fanen viser hvorfor når noe
+      mangler, og har «Koble til» (`oidc/logg-inn?til=` hos Bitvordr), som
+      går av seg selv når personen alt er logget inn her.
+- [x] Prøvd ende til ende i nettleser (Playwright) mot Bitvordrs
+      prøvelager og en prøvecontainer: ny hemmelighet, bytte med omstart,
+      angring, tilbakerulling når containeren ikke ble frisk, og
+      bekreftelsen for kritiske drengir.
+- [ ] Jørn prøver mot Bitwarden med prøveparet `bitvordr/prove`.
+- [ ] Fanen ligger under Tilgangsstyring, som bare super admin ser.
+      Firma-admin i KODE15 og nye adminroller får den når spørsmålet i
+      `2026-12-15-peker-fra-rutr-gateway-admin-roller-og-bitvordr.md` er
+      avgjort.
+- Endres API-et i Bitvordr, må `frontend/src/lib/bitvordr.ts` følge med.
+
 ## Grenser
 
 - Kontakter er bare bruker av databasen sin. Containeren `postgres`, nettet

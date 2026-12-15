@@ -45,6 +45,12 @@ Flaten har startsiden «I dag», «Gi adgang» fra alle sider, personkort og
 firmakort i et sidepanel, søk som filtrerer mens man skriver, Ctrl+K,
 statusmerker i signalfargene og kvittering med «Angre».
 
+Tilgangsstyringen (super admin) har fem faner: Roller, Grupper,
+Rettigheter, Innstillinger og Hemmeligheter. Den siste er veiviseren for
+hemmelighetene drengene bruker. Den eies av Bitvordr: nettleseren kaller
+`https://bitvordr.kode15.app/api/` direkte, og verdiene går aldri gjennom
+Kontakter (`frontend/src/lib/bitvordr.ts`, se `bitvordr/README.md`).
+
 - Backend: Rust (axum, sqlx, reqwest). Flaten: Svelte 5 og TypeScript i
   `frontend/`, bygget med Vite og lagt inn i programmet.
 - Databasen er `kontakter` i Drengen `postgres` (nettet `postgres-nett`).

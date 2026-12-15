@@ -3,6 +3,7 @@
   import Grupper from './tilgang/Grupper.svelte'
   import Rettigheter from './tilgang/Rettigheter.svelte'
   import Innstillinger from './tilgang/Innstillinger.svelte'
+  import Hemmeligheter from './tilgang/Hemmeligheter.svelte'
 
   let { fane }: { fane: string | null } = $props()
 
@@ -11,6 +12,7 @@
     { id: 'grupper', tittel: 'Grupper', sub: 'Hvilke firmaer kan gi hvilke roller' },
     { id: 'rettigheter', tittel: 'Rettigheter', sub: 'Det tjenestene kan gi adgang til' },
     { id: 'innstillinger', tittel: 'Innstillinger', sub: 'Hvor ofte tjenestene spør' },
+    { id: 'hemmeligheter', tittel: 'Hemmeligheter', sub: 'Nøklene og passordene drengene bruker' },
   ]
 
   const aktiv = $derived(FANER.some((f) => f.id === fane) ? fane! : 'roller')
@@ -43,6 +45,8 @@
     <Rettigheter />
   {:else if aktiv === 'innstillinger'}
     <Innstillinger />
+  {:else if aktiv === 'hemmeligheter'}
+    <Hemmeligheter />
   {:else}
     <Roller />
   {/if}
