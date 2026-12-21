@@ -22,6 +22,10 @@ maskiner uten person (de bruker tjenestetokenet, punkt 5).
 
 En rettighet heter `<drengr>:<slug>`, for eksempel `nokkel:port`.
 
+**Én rettighet per Drengr er regelen** (Jørn 21.12.2026): `<drengr>:bruk`,
+som gir hele Drengr'en. Del bare opp når Jørn har sagt at noen skal kunne
+mindre enn andre i dag. Registrer ikke rettigheter for senere bruk.
+
 **Agenten som kobler en Drengr til innloggingen, registrerer rettighetene
 i Kontakter selv** (Jørn 15.12.2026), på raven:
 
@@ -191,8 +195,8 @@ Kodebyttet, userinfo og nøklene går fra tjeneren til Drengr'en over
 
 ## 6. Sjekkliste for en ny Drengr
 
-1. Registrer rettighetene `<drengr>:<slug>` med `tjeneste rettighet ny`
-   og `--av`, og be super admin legge dem i roller.
+1. Registrer rettigheten `<drengr>:bruk` med `tjeneste rettighet ny` og
+   `--av` (én, se punkt 2), og be super admin legge den i en rolle.
 2. Registrer klienten med `tjeneste klient ny` og `--av`, og legg
    hemmeligheten i Bitvordr.
 3. Logg inn med OIDC (kode og PKCE), og hent tilgangen fra `oidc/userinfo`.
