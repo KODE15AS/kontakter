@@ -350,6 +350,10 @@ vurdere på kryss og tvers. Tilgangen er nå rettighet, rolle og tildeling.
 - [x] Én rettighet per Drengr er regelen (`<drengr>:bruk`), og oppdeling
       skjer bare på beskjed fra Jørn. Står i `AGENTS.md` og
       `docs/koble-til-kontakter.md`.
+- [x] `tjeneste rettighet slett <drengr>:<slug> --av <drengr>` fjerner en
+      rettighet som ikke ligger i noen rolle, og fører det i loggen. Den
+      overflødige rettigheten for publisering i Blogeditor er slettet i
+      drift. Blogeditor har bare `blogeditor:bruk`.
 - [x] Ingen Drengr brukte gruppene. De sto ikke i `oidc/userinfo` eller
       `api/tjeneste/…`.
 - [x] Prøvene: Rust, vitest og 18 i Playwright. Hendelsene «Gruppe laget»

@@ -411,6 +411,7 @@ pub async fn klient(args: &[String]) -> ExitCode {
 const RETTIGHET_BRUK: &str = "Bruk:
   tjeneste rettighet liste [<drengr>]
   tjeneste rettighet ny <drengr> <kortnavn> \"<navn>\" --av <drengr>
+  tjeneste rettighet slett <drengr>:<kortnavn> --av <drengr>
 
 `ny` registrerer rettigheten <drengr>:<kortnavn>, for eksempel
 deploi-dns:godkjenn. Agenten som kobler en Drengr til innloggingen,
@@ -418,7 +419,11 @@ registrerer rettighetene Drengr'en spør etter. --av er Drengr'en agenten
 arbeider i, og står i loggen og under Tilgangsstyring med tidspunktet.
 
 Rettigheten ligger ikke i noen rolle etter dette. Super admin legger den i
-en rolle under Tilgangsstyring, og først da har noen den.";
+en rolle under Tilgangsstyring, og først da har noen den.
+
+`slett` fjerner en rettighet som ikke ligger i noen rolle, for eksempel en
+som ble registrert ved en feil. Ligger den i en rolle, tar super admin den
+ut under Tilgangsstyring først.";
 
 const ROLLE_BRUK: &str = "Bruk:
   tjeneste rolle liste
@@ -563,6 +568,30 @@ pub async fn rettighet(args: &[String]) -> ExitCode {
                 Ok(Ok(full)) => {
                     println!("Rettigheten {full} er registrert av agenten i {av}.");
                     println!("Den ligger ikke i noen rolle ennå. Super admin bestemmer hvilken rolle (se tjeneste rolle).");
+                    ExitCode::SUCCESS
+                }
+                Ok(Err(m)) => {
+                    eprintln!("{m}");
+                    ExitCode::from(1)
+                }
+                Err(_) => {
+                    eprintln!("Databasefeil. Ingenting er endret.");
+                    ExitCode::from(1)
+                }
+            }
+        }
+        Some("slett") if args.len() == 2 => {
+            let Some(av) = av else {
+                eprintln!("{AV_MANGLER}\n\n{RETTIGHET_BRUK}");
+                return ExitCode::from(2);
+            };
+            let pool = match pool().await {
+                Ok(p) => p,
+                Err(k) => return k,
+            };
+            match crate::tilgangsstyring::slett_rettighet(&pool, &args[1], &av).await {
+                Ok(Ok(navn)) => {
+                    println!("Rettigheten {} ({navn}) er slettet av agenten i {av}.", args[1]);
                     ExitCode::SUCCESS
                 }
                 Ok(Err(m)) => {

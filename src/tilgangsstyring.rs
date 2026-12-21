@@ -147,6 +147,50 @@ pub async fn registrer_rettighet(
     Ok(Ok(full))
 }
 
+/// `tjeneste rettighet slett`: fjerner en rettighet som ikke ligger i noen
+/// rolle. Ingen mister noe, for ingen har den. Ligger den i en rolle, tar
+/// super admin den ut i flaten først. Rettighetene til Kontakter er faste.
+/// Gir navnet rettigheten hadde, eller en melding.
+pub async fn slett_rettighet(
+    db: &PgPool,
+    rettighet: &str,
+    agent: &str,
+) -> Result<Result<String, String>, sqlx::Error> {
+    if let Some(feil) = agent_feil(agent) {
+        return Ok(Err(feil));
+    }
+    let mut tx = db.begin().await?;
+    let rad: Option<(String, String)> =
+        sqlx::query_as("select drengr, navn from rettighet where slug = $1 for update")
+            .bind(rettighet)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some((drengr, navn)) = rad else {
+        return Ok(Err(format!("Rettigheten {rettighet} finnes ikke (se tjeneste rettighet liste)")));
+    };
+    if drengr == "kontakter" {
+        return Ok(Err("Rettighetene til Kontakter er faste".into()));
+    }
+    let roller: Vec<String> = sqlx::query_scalar(
+        "select r.navn from rolle_rettighet rr join rolle r on r.id = rr.rolle_id \
+         where rr.rettighet = $1 order by lower(r.navn)",
+    )
+    .bind(rettighet)
+    .fetch_all(&mut *tx)
+    .await?;
+    if !roller.is_empty() {
+        return Ok(Err(format!(
+            "Rettigheten {rettighet} ligger i {}. Super admin tar den ut av rollen under Tilgangsstyring først.",
+            roller.iter().map(|r| format!("«{r}»")).collect::<Vec<_>>().join(", ")
+        )));
+    }
+    sqlx::query("delete from rettighet where slug = $1").bind(rettighet).execute(&mut *tx).await?;
+    hendelse::skriv_agent(&mut *tx, agent, "rettighet.slettet", Some(&format!("rettighet:{rettighet}")),
+        Some(json!({ "navn": navn }))).await?;
+    tx.commit().await?;
+    Ok(Ok(navn))
+}
+
 /// `tjeneste rolle rettighet`: en agent legger en rettighet i en rolle, når
 /// super admin har sagt hvilken rolle. Alle som har rollen, får rettigheten
 /// med det samme. Agenten kan bare legge til, og bare rettigheter som hører

@@ -336,3 +336,41 @@ async fn tjenestene_vises_for_super_admin_med_når_og_av_hvilken_agent() {
     // Bare super admin ser tjenestene.
     assert_eq!(l.lise.get("/api/klienter").await.0, 403);
 }
+
+// --- Sletting av en rettighet som ikke er i bruk (Jørn 21.12.2026) -------------
+
+#[tokio::test]
+async fn agenten_sletter_bare_en_rettighet_som_ikke_ligger_i_en_rolle() {
+    let o = oppsett().await;
+    let slett = |rettighet: &'static str, av: &'static str| {
+        let pool = o.pool.clone();
+        async move { tjeneste::tilgangsstyring::slett_rettighet(&pool, rettighet, av).await.unwrap() }
+    };
+    for kortnavn in ["bruk", "publiser"] {
+        tjeneste::tilgangsstyring::registrer_rettighet(&o.pool, "blogg", kortnavn, "Navn", "blogg").await.unwrap().unwrap();
+    }
+    let r = o.post("/api/roller", json!({"navn": "Blogg", "rettigheter": ["blogg:bruk"]})).await;
+    assert_eq!(r.0, 200, "{:?}", r.1);
+
+    assert_eq!(slett("blogg:bruk", "blogg").await,
+        Err("Rettigheten blogg:bruk ligger i «Blogg». Super admin tar den ut av rollen under Tilgangsstyring først.".into()));
+    assert_eq!(slett("kontakter:alt", "blogg").await, Err("Rettighetene til Kontakter er faste".into()));
+    assert_eq!(slett("blogg:finnes-ikke", "blogg").await,
+        Err("Rettigheten blogg:finnes-ikke finnes ikke (se tjeneste rettighet liste)".into()));
+    assert!(slett("blogg:publiser", "Ikke En Drengr").await.is_err());
+
+    assert_eq!(slett("blogg:publiser", "kontakter").await, Ok("Navn".to_string()));
+    let igjen: Vec<String> = sqlx::query_scalar("select slug from rettighet where drengr = 'blogg'")
+        .fetch_all(&o.pool).await.unwrap();
+    assert_eq!(igjen, vec!["blogg:bruk"]);
+
+    // Slettingen står i loggen med agenten, og rettigheten kan lages på nytt.
+    let logg = o.get("/api/logg").await.1;
+    let h = logg.as_array().unwrap().iter()
+        .find(|h| h["hva"] == "rettighet.slettet" && h["gjelder"] == "rettighet:blogg:publiser").cloned().unwrap();
+    assert_eq!(h["agent"], "kontakter");
+    assert_eq!(
+        tjeneste::tilgangsstyring::registrer_rettighet(&o.pool, "blogg", "publiser", "Ny", "blogg").await.unwrap(),
+        Ok("blogg:publiser".to_string())
+    );
+}

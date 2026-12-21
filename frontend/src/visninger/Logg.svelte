@@ -39,6 +39,7 @@
     'rettigheter.meldt': 'Rettigheter meldt inn',
     'rettighet.opprettet': 'Rettighet laget',
     'rettighet.endret': 'Rettighet endret',
+    'rettighet.slettet': 'Rettighet slettet',
     'passkey.lagt_til': 'Passkey lagt til',
     'passkey.fjernet': 'Passkey fjernet',
     'oidc.innlogging': 'Logget inn i en tjeneste',

@@ -45,6 +45,14 @@ skrive hva som helst der. Skriv derfor alltid riktig Drengr.
 `tjeneste rettighet liste [<drengr>]` viser det som er registrert. Super
 admin kan fortsatt lage rettigheter i flaten, og da står personen der.
 
+En rettighet som ble registrert ved en feil, og som ikke ligger i noen
+rolle, kan slettes:
+
+    docker exec kontakter tjeneste rettighet slett <drengr>:<slug> --av <drengr>
+
+Ligger den i en rolle, tar super admin den ut i flaten først. Slettingen
+står i loggen.
+
 Registreringen gir ingen tilgang. Rettigheten ligger ikke i noen rolle før
 **super admin har bestemt hvilken rolle** (for eksempel «gjest»), og hvem
 som får rollen, bestemmes av mennesker. Rollen «Super admin» har faste

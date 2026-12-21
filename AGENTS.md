@@ -38,8 +38,9 @@ Tilgangen skal være lett å overskue for den som gir den (Jørn 21.12.2026).
   den, kan bruke hele Drengr'en.
 - **Del bare opp på beskjed.** En rettighet til lages bare når Jørn har
   sagt at noen skal kunne mindre enn andre i dag. «Kan bli nyttig senere»
-  er ikke grunn nok. Eksempel: `blogeditor:publiser` ble foreslått av
-  agentene 21.12.2026, uten at Jørn hadde bedt om skillet.
+  er ikke grunn nok.
+- **Rydd opp.** En rettighet som ikke ligger i noen rolle og ikke skal
+  brukes, slettes med `tjeneste rettighet slett`. La den ikke stå inaktiv.
 - **Tre begreper:** rettighet, rolle og tildeling. Gruppene er fjernet
   (21.12.2026) og skal ikke tilbake. Løs ikke ett tilfelle med en ny
   rolle, et nytt nivå eller en ny type. Bruk en rolle som finnes, eller
