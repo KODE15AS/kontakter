@@ -1,6 +1,5 @@
 <script lang="ts">
   import Roller from './tilgang/Roller.svelte'
-  import Grupper from './tilgang/Grupper.svelte'
   import Rettigheter from './tilgang/Rettigheter.svelte'
   import Innstillinger from './tilgang/Innstillinger.svelte'
   import Hemmeligheter from './tilgang/Hemmeligheter.svelte'
@@ -9,7 +8,6 @@
 
   const FANER = [
     { id: 'roller', tittel: 'Roller', sub: 'Samlinger av rettigheter som gis til personer' },
-    { id: 'grupper', tittel: 'Grupper', sub: 'Hvilke firmaer kan gi hvilke roller' },
     { id: 'rettigheter', tittel: 'Rettigheter', sub: 'Det tjenestene kan gi adgang til' },
     { id: 'innstillinger', tittel: 'Innstillinger', sub: 'Hvor ofte tjenestene spør' },
     { id: 'hemmeligheter', tittel: 'Hemmeligheter', sub: 'Nøklene og passordene drengene bruker' },
@@ -39,9 +37,7 @@
   {/each}
 </div>
 <div class="panel" role="tabpanel">
-  {#if aktiv === 'grupper'}
-    <Grupper />
-  {:else if aktiv === 'rettigheter'}
+  {#if aktiv === 'rettigheter'}
     <Rettigheter />
   {:else if aktiv === 'innstillinger'}
     <Innstillinger />

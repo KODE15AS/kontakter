@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test'
 import { samle_feil, toast } from './hjelp'
 
-// Super admin: ny rolle med sluttid, gruppene og katalogen over rettigheter,
-// som forvaltes i Kontakter.
+// Super admin: ny rolle med sluttid og katalogen over rettigheter, som
+// forvaltes i Kontakter. Gruppene er fjernet (21.12.2026).
 test('e13-tilgang', async ({ page }) => {
   const feil = samle_feil(page)
   const navn = `Prøverolle ${Date.now()}`
@@ -19,9 +19,7 @@ test('e13-tilgang', async ({ page }) => {
   await expect(rad).toContainText('sluttid')
   await page.screenshot({ path: '/prove-bilder/e13-roller.png', fullPage: true })
 
-  await page.getByRole('tab', { name: /Grupper/ }).click()
-  await expect(page.getByRole('heading', { name: 'KODE15', exact: true })).toBeVisible()
-  await page.screenshot({ path: '/prove-bilder/e13-grupper.png', fullPage: true })
+  await expect(page.getByRole('tab', { name: /Grupper/ })).toHaveCount(0)
 
   await page.getByRole('tab', { name: /Rettigheter/ }).click()
   await expect(page.getByText('kontakter:alt')).toBeVisible()

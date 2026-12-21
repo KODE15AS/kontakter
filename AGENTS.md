@@ -38,10 +38,12 @@ Tilgangen skal være lett å overskue for den som gir den (Jørn 21.12.2026).
   den, kan bruke hele Drengr'en.
 - **Del bare opp på beskjed.** En rettighet til lages bare når Jørn har
   sagt at noen skal kunne mindre enn andre i dag. «Kan bli nyttig senere»
-  er ikke grunn nok. Eksempel: `blogeditor:publiser` ble foreslått,
-  registrert og satt inaktiv samme dag.
-- **Ingen nye lag.** Løs ikke ett tilfelle med en ny rolle, et nytt nivå
-  eller en ny type. Bruk en rolle som finnes, eller én rolle per Drengr.
+  er ikke grunn nok. Eksempel: `blogeditor:publiser` ble foreslått av
+  agentene 21.12.2026, uten at Jørn hadde bedt om skillet.
+- **Tre begreper:** rettighet, rolle og tildeling. Gruppene er fjernet
+  (21.12.2026) og skal ikke tilbake. Løs ikke ett tilfelle med en ny
+  rolle, et nytt nivå eller en ny type. Bruk en rolle som finnes, eller
+  én rolle per Drengr.
 - **Når en Drengr ber om flere rettigheter,** svarer Kontakter med én og
   lar Jørn bestemme resten. Kontakter anbefaler ikke oppdeling selv.
 

@@ -15,7 +15,7 @@ describe('rute', () => {
     expect(les_rute('#/logg/4').skuff).toBeNull()
   })
   it('leser fanen i tilgangsstyringen', () => {
-    expect(les_rute('#/tilgang/grupper')).toEqual({ seksjon: 'tilgang', skuff: null, fane: 'grupper' })
+    expect(les_rute('#/tilgang/rettigheter')).toEqual({ seksjon: 'tilgang', skuff: null, fane: 'rettigheter' })
     expect(les_rute('#/tilgang').fane).toBeNull()
   })
   it('lager adressene', () => {

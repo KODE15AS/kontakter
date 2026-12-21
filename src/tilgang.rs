@@ -126,19 +126,12 @@ pub async fn last(
     })
 }
 
-/// Rollene den innloggede kan gi i firmaet. Super admin kan gi alle. Andre
-/// kan gi rollene i gruppene til firmaet, når hver rettighet i rollen hører
-/// til en Drengr i gruppen, og når de har hver rettighet selv.
-pub const ROLLER_SOM_KAN_GIS: &str = "select r.id from rolle r where $1 or ( \
-      exists (select 1 from gruppe_rolle gr \
-              join gruppe_firma gf on gf.gruppe_id = gr.gruppe_id and gf.firma_id = $2 \
-              where gr.rolle_id = r.id \
-                and not exists (select 1 from rolle_rettighet rr \
-                                where rr.rolle_id = r.id \
-                                  and split_part(rr.rettighet, ':', 1) not in \
-                                      (select gd.drengr from gruppe_drengr gd where gd.gruppe_id = gr.gruppe_id))) \
-      and not exists (select 1 from rolle_rettighet rr \
-                      where rr.rolle_id = r.id and rr.rettighet <> all($3::text[])))";
+/// Rollene den innloggede kan gi. Super admin (`$1`) kan gi alle. Andre kan
+/// gi en rolle når de har hver rettighet i den selv (`$2`). En rolle uten
+/// rettigheter kan derfor gis av alle som forvalter firmaet.
+pub const ROLLER_SOM_KAN_GIS: &str = "select r.id from rolle r where ($1 \
+      or not exists (select 1 from rolle_rettighet rr \
+                     where rr.rolle_id = r.id and rr.rettighet <> all($2::text[])))";
 
 pub async fn kan_gi(
     conn: &mut PgConnection,
@@ -150,10 +143,9 @@ pub async fn kan_gi(
         return Ok(false);
     }
     Ok(sqlx::query_scalar(&format!(
-        "select exists ({ROLLER_SOM_KAN_GIS} and r.id = $4)"
+        "select exists ({ROLLER_SOM_KAN_GIS} and r.id = $3)"
     ))
     .bind(inn.super_admin)
-    .bind(firma_id)
     .bind(&inn.rettigheter)
     .bind(rolle_id)
     .fetch_one(conn)

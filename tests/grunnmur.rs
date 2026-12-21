@@ -28,7 +28,7 @@ async fn migreringene_lager_tabellene_og_andre_gang_er_det_ingen_nye() {
     let pool = ny_database().await;
 
     let (nye, alle) = tjeneste::db::migrer(&pool).await.unwrap();
-    assert_eq!((nye, alle), (7, 7));
+    assert_eq!((nye, alle), (8, 8));
 
     let mut funnet: Vec<String> = sqlx::query_scalar(
         "select table_name::text from information_schema.tables \
@@ -44,7 +44,7 @@ async fn migreringene_lager_tabellene_og_andre_gang_er_det_ingen_nye() {
     assert_eq!(funnet, tabeller);
 
     let (nye, alle) = tjeneste::db::migrer(&pool).await.unwrap();
-    assert_eq!((nye, alle), (0, 7));
+    assert_eq!((nye, alle), (0, 8));
 }
 
 #[tokio::test]
@@ -163,13 +163,14 @@ async fn data_fra_etappe_1_overføres_uten_tap() {
     .unwrap();
     assert_eq!(super_admin, vec![1]);
 
-    let i_kode15: bool = sqlx::query_scalar(
-        "select exists (select 1 from gruppe_firma gf join gruppe g on g.id = gf.gruppe_id where g.slug = 'kode15' and gf.firma_id = 1)",
+    // Gruppene fra etappe 2 er borte igjen (0008).
+    let grupper: i64 = sqlx::query_scalar(
+        "select count(*) from information_schema.tables where table_schema = 'public' and table_name like 'gruppe%'",
     )
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert!(i_kode15);
+    assert_eq!(grupper, 0);
 }
 
 #[tokio::test]

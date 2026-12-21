@@ -1,11 +1,11 @@
-//! Firma-admin, grupper, roller og rettigheter: reglene håndheves i serveren.
+//! Firma-admin, roller og rettigheter: reglene håndheves i serveren.
 
 mod felles;
 
 use felles::*;
 use serde_json::json;
 
-/// Leietager AS i gruppen Leietagere, med firma-admin Lise og gjesten Gunn.
+/// Leietager AS med firma-admin Lise og gjesten Gunn.
 /// Et annet firma, Nabo AS, med Nils.
 struct L {
     o: O,
@@ -20,8 +20,6 @@ async fn leietager() -> L {
     let o = oppsett().await;
     let firma = o.firma("Leietager AS", Some("911111111")).await;
     let nabo = o.firma("Nabo AS", None).await;
-    let g = o.gruppe("leietagere").await;
-    o.put(&format!("/api/firmaer/{firma}"), json!({"grupper": [g]})).await;
     let lise_id = o.person("Lise", "40000050", firma).await;
     o.gi(lise_id, firma, "firma-admin", "uten").await;
     let gunn = o.person("Gunn", "40000051", firma).await;
@@ -46,29 +44,29 @@ async fn firma_admin_ser_bare_sitt_firma() {
     assert_eq!(l.lise.get(&format!("/api/personer/{}", l.nils)).await.0, 404);
     assert_eq!(l.lise.get(&format!("/api/firmaer/{}", l.nabo)).await.0, 404);
     assert_eq!(l.lise.get("/api/roller").await.0, 403);
-    assert_eq!(l.lise.get("/api/grupper").await.0, 403);
+    assert_eq!(l.lise.get("/api/grupper").await.0, 404, "gruppene er fjernet");
     assert_eq!(l.lise.post("/api/firmaer", json!({"navn": "Nytt"})).await.0, 403);
     assert_eq!(l.lise.put(&format!("/api/firmaer/{}", l.firma), json!({"navn": "X"})).await.0, 403);
 }
 
 #[tokio::test]
-async fn firma_admin_gir_bare_roller_fra_gruppen_og_bare_rettigheter_den_har() {
+async fn firma_admin_gir_bare_roller_med_rettigheter_den_har_selv() {
     let l = leietager().await;
     let kan: Vec<String> = l.lise.get(&format!("/api/firmaer/{}/roller", l.firma)).await.1
         .as_array().unwrap().iter().map(|r| r["slug"].as_str().unwrap().to_string()).collect();
-    // Gruppen har gjest, ansatt og firma-admin. Ingen av dem krever en rettighet Lise mangler.
-    assert_eq!(kan, vec!["ansatt", "firma-admin", "gjest"]);
+    // Rollene uten rettigheter, og firma-admin, som Lise har selv. Ikke super-admin.
+    assert_eq!(kan, vec!["ansatt", "firma-admin", "gjest", "leietager", "leverandor", "student"]);
 
     let r = l.lise.post("/api/tildelinger", json!({"person_id": l.gunn, "firma_id": l.firma,
         "rolle_id": l.o.rolle("gjest").await, "valg": "dag"})).await;
     assert_eq!(r.0, 200, "{:?}", r.1);
     feil(&l.lise.post("/api/tildelinger", json!({"person_id": l.gunn, "firma_id": l.firma,
-        "rolle_id": l.o.rolle("leietager").await, "valg": "uten"})).await, 403,
+        "rolle_id": l.o.rolle("super-admin").await, "valg": "uten"})).await, 403,
         "Du kan ikke gi denne rollen i dette firmaet");
     feil(&l.lise.post("/api/tildelinger", json!({"person_id": l.nils, "firma_id": l.nabo,
         "rolle_id": l.o.rolle("gjest").await, "valg": "1t"})).await, 403, "Du forvalter ikke dette firmaet");
 
-    // Super admin lager rollen «Gjest med port» med nokkel:port og legger den i gruppen.
+    // Super admin lager rollen «Gjest med port» med nokkel:port.
     sqlx::query("insert into rettighet (slug, drengr, navn) values ('nokkel:port', 'nokkel', 'Porten')")
         .execute(&l.o.pool).await.unwrap();
     let r = l.o.post("/api/roller", json!({"navn": "Gjest med port", "krever_sluttid": true,
@@ -76,9 +74,6 @@ async fn firma_admin_gir_bare_roller_fra_gruppen_og_bare_rettigheter_den_har() {
     assert_eq!(r.0, 200, "{:?}", r.1);
     assert_eq!(r.1["slug"], "gjest-med-port");
     let port = r.1["id"].as_i64().unwrap();
-    let g = l.o.gruppe("leietagere").await;
-    let roller: Vec<i64> = vec![l.o.rolle("gjest").await, l.o.rolle("ansatt").await, l.o.rolle("firma-admin").await, port];
-    assert_eq!(l.o.put(&format!("/api/grupper/{g}"), json!({"roller": roller})).await.0, 200);
 
     // Lise har ikke nokkel:port selv, så hun kan ikke gi den.
     let gi_port = json!({"person_id": l.gunn, "firma_id": l.firma, "rolle_id": port, "valg": "1t"});
@@ -87,13 +82,17 @@ async fn firma_admin_gir_bare_roller_fra_gruppen_og_bare_rettigheter_den_har() {
     let lise_id = l.lise.admin_id;
     l.o.gi(lise_id, l.firma, "gjest-med-port", "mnd").await;
     let lise = l.o.som(lise_id).await;
-    assert_eq!(lise.post("/api/tildelinger", gi_port).await.0, 200);
+    assert_eq!(lise.post("/api/tildelinger", gi_port.clone()).await.0, 200);
 
-    // Uten nokkel blant gruppens Drengr kan rollen ikke gis i gruppen.
-    l.o.put(&format!("/api/grupper/{g}"), json!({"drengr": ["kontakter"]})).await;
+    // Når porten hennes er avsluttet, kan hun ikke gi den lenger.
+    sqlx::query("update tildeling set gyldig_til = now() - interval '1 minute' \
+                 where person_id = $1 and rolle_id = $2")
+        .bind(lise_id).bind(port).execute(&l.o.pool).await.unwrap();
+    let lise = l.o.som(lise_id).await;
     let kan: Vec<String> = lise.get(&format!("/api/firmaer/{}/roller", l.firma)).await.1
         .as_array().unwrap().iter().map(|r| r["slug"].as_str().unwrap().to_string()).collect();
     assert!(!kan.contains(&"gjest-med-port".to_string()));
+    feil(&lise.post("/api/tildelinger", gi_port).await, 403, "Du kan ikke gi denne rollen i dette firmaet");
 }
 
 #[tokio::test]
@@ -146,7 +145,7 @@ async fn firma_admin_ser_bare_loggen_og_varslene_for_sitt_firma() {
 }
 
 #[tokio::test]
-async fn roller_og_grupper_valideres() {
+async fn roller_valideres() {
     let o = oppsett().await;
     feil(&o.post("/api/roller", json!({"navn": "X", "rettigheter": ["finnes:ikke"]})).await, 400, "Ukjent rettighet");
     feil(&o.post("/api/roller", json!({"navn": "X", "rettigheter": ["kontakter:alt"]})).await, 400,
@@ -155,15 +154,10 @@ async fn roller_og_grupper_valideres() {
     let super_rolle = o.rolle("super-admin").await;
     feil(&o.put(&format!("/api/roller/{super_rolle}"), json!({"rettigheter": []})).await, 400,
         "Rettighetene i denne rollen kan ikke endres");
-    let g = o.gruppe("leietagere").await;
-    feil(&o.put(&format!("/api/grupper/{g}"), json!({"roller": [super_rolle]})).await, 400,
-        "Super admin kan bare gis i gruppen KODE15");
-
-    let r = o.post("/api/grupper", json!({"navn": "Studenter på Kontoret"})).await;
+    let r = o.post("/api/roller", json!({"navn": "Studenter på Kontoret"})).await;
     assert_eq!(r.0, 200, "{:?}", r.1);
     assert_eq!(r.1["slug"], "studenter-pa-kontoret");
-    let grupper = o.get("/api/grupper").await.1;
-    assert!(grupper["drengr"].as_array().unwrap().contains(&json!("kontakter")));
+    assert!(r.1.get("grupper").is_none(), "gruppene er fjernet");
     let rettigheter = o.get("/api/rettigheter").await.1;
     assert!(rettigheter.as_array().unwrap().iter().any(|r| r["slug"] == "kontakter:eget-firma"));
 }

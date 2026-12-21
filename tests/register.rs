@@ -46,18 +46,16 @@ async fn firma_med_aktive_personer_kan_ikke_deaktiveres_og_kode15_er_beskyttet()
 }
 
 #[tokio::test]
-async fn firma_får_grupper_fra_super_admin() {
+async fn super_admin_kan_gi_alle_roller_i_et_firma() {
     let o = oppsett().await;
     let f = o.firma("A", None).await;
-    let g = o.gruppe("leietagere").await;
-    let r = o.put(&format!("/api/firmaer/{f}"), json!({"grupper": [g]})).await;
+    let r = o.get(&format!("/api/firmaer/{f}")).await;
     assert_eq!(r.0, 200, "{:?}", r.1);
-    assert_eq!(r.1["grupper"][0]["navn"], "Leietagere");
+    assert!(r.1.get("grupper").is_none(), "gruppene er fjernet");
     let roller: Vec<String> = r.1["roller_kan_gis"].as_array().unwrap().iter()
         .map(|x| x["slug"].as_str().unwrap().to_string()).collect();
-    // Super admin kan gi alle roller, uansett gruppe.
     assert!(roller.contains(&"leietager".to_string()));
-    feil(&o.put(&format!("/api/firmaer/{f}"), json!({"grupper": [9999]})).await, 400, "Ukjent gruppe");
+    assert!(roller.contains(&"super-admin".to_string()));
 }
 
 #[tokio::test]

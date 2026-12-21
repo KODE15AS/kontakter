@@ -169,8 +169,6 @@ pub fn app(tilstand: Tilstand) -> Router {
         .route("/api/klienter", get(tilgangsstyring::tjenester))
         .route("/api/roller", get(tilgangsstyring::roller).post(tilgangsstyring::ny_rolle))
         .route("/api/roller/{id}", put(tilgangsstyring::endre_rolle))
-        .route("/api/grupper", get(tilgangsstyring::grupper).post(tilgangsstyring::ny_gruppe))
-        .route("/api/grupper/{id}", put(tilgangsstyring::endre_gruppe))
         .route("/api/varsler", get(varsel::liste))
         .route("/api/varsler/{id}/lost", post(varsel::lost))
         .route("/api/fiken/synk", post(fiken::synk_na))

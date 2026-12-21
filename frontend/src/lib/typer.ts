@@ -29,15 +29,13 @@ export type FirmaRad = {
   privat: boolean
   fiken_kontakt_id: number | null
   antall_personer: number
-  grupper: string[]
 }
 
 export type RolleValg = { id: number; slug: string; navn: string; krever_sluttid: boolean }
 
-export type Firma = Omit<FirmaRad, 'antall_personer' | 'grupper'> & {
+export type Firma = Omit<FirmaRad, 'antall_personer'> & {
   opprettet: string
   endret: string
-  grupper: { id: number; navn: string }[]
   personer: {
     id: number
     navn: string
@@ -155,20 +153,8 @@ export type Rolle = {
   fiken: boolean
   fast: boolean
   rettigheter: string[]
-  grupper: string[]
   antall_lopende: number
 }
-
-export type Gruppe = {
-  id: number
-  slug: string
-  navn: string
-  firmaer: { id: number; navn: string }[]
-  drengr: string[]
-  roller: { id: number; navn: string }[]
-}
-
-export type Grupper = { grupper: Gruppe[]; drengr: string[] }
 
 export type Varsel = {
   id: number

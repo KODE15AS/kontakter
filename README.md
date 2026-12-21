@@ -25,7 +25,7 @@ registrerer rettighetene til tjenesten, og tjenestene spør registeret
 gjennom et API med token. Kontaktene synkes med Fiken
 gjennom Regnskapssjefen.
 
-Tilgangen har fire lag:
+Tilgangen har tre lag:
 
 - **Rettighet:** det en Drengr kan gi adgang til, for eksempel
   `nokkel:port`. Den registreres av agenten for Drengr'en
@@ -35,8 +35,12 @@ Tilgangen har fire lag:
   `kontakter:eget-firma` (firma-admin).
 - **Rolle:** en samling rettigheter med navn, for eksempel «Gjest». En rolle
   kan kreve sluttid, og kan være merket «Fiken» (kunde eller leverandør).
-- **Gruppe:** hvilke roller firmaene i gruppen kan gi, og fra hvilke Drengr.
 - **Tildeling:** en person får en rolle i ett firma, med eller uten sluttid.
+
+Super admin kan gi alle roller. En firma-admin kan gi en rolle i sitt firma
+når hen har hver rettighet i rollen selv. Roller uten rettigheter kan
+derfor gis av alle firma-admin. Én rettighet per Drengr er regelen
+(`<drengr>:bruk`, se `AGENTS.md`).
 
 En person kan høre til flere firmaer. Mobil og e-post er unike. Finnes de
 alt i et annet firma, spør flaten om personen skal høre til begge.
@@ -45,8 +49,8 @@ Flaten har startsiden «I dag», «Gi adgang» fra alle sider, personkort og
 firmakort i et sidepanel, søk som filtrerer mens man skriver, Ctrl+K,
 statusmerker i signalfargene og kvittering med «Angre».
 
-Tilgangsstyringen (super admin) har fem faner: Roller, Grupper,
-Rettigheter, Innstillinger og Hemmeligheter. Den siste er veiviseren for
+Tilgangsstyringen (super admin) har fire faner: Roller, Rettigheter,
+Innstillinger og Hemmeligheter. Den siste er veiviseren for
 hemmelighetene drengene bruker. Den eies av Bitvordr: nettleseren kaller
 `https://bitvordr.kode15.app/api/` direkte, og verdiene går aldri gjennom
 Kontakter (`frontend/src/lib/bitvordr.ts`, se `bitvordr/README.md`).

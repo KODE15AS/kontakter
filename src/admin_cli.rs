@@ -90,13 +90,6 @@ pub async fn lag_admin(
         .bind(firma)
         .execute(&mut *tx)
         .await?;
-    sqlx::query(
-        "insert into gruppe_firma (gruppe_id, firma_id) select id, $1 from gruppe where slug = 'kode15' \
-         on conflict do nothing",
-    )
-    .bind(firma)
-    .execute(&mut *tx)
-    .await?;
 
     let rolle: Option<i64> = sqlx::query_scalar("select id from rolle where slug = 'super-admin'")
         .fetch_optional(&mut *tx)
@@ -153,17 +146,13 @@ pub async fn lag_admin(
     Ok(Ok((person, firma)))
 }
 
-pub const TABELLER: [&str; 23] = [
+pub const TABELLER: [&str; 19] = [
     "firma",
     "person",
     "tilknytning",
     "rettighet",
     "rolle",
     "rolle_rettighet",
-    "gruppe",
-    "gruppe_firma",
-    "gruppe_drengr",
-    "gruppe_rolle",
     "tildeling",
     "invitasjon",
     "varsel",

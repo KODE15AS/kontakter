@@ -111,7 +111,8 @@ super admin.
       admin i KODE15 AS blir super admin, andre admin blir firma-admin,
       adgangsgruppene blir rettigheter `nokkel:<slug>`, og adgang blir
       tildelinger. Prøvd uten tap av data.
-- [x] Tilgang i fire lag: rettighet, rolle, gruppe og tildeling. Super
+- [x] Tilgang i fire lag: rettighet, rolle, gruppe og tildeling
+      (gruppene er fjernet 21.12.2026, se «Enkel tilgang»). Super
       admin ser alt; firma-admin ser og endrer bare sine firmaer, og kan
       ikke gi en rettighet hen ikke har selv.
 - [x] Personer i flere firmaer, med spørsmål (409) når mobilen eller
@@ -330,6 +331,31 @@ fasit for målbildet og avgjørelsene står i
       `2026-12-15-peker-fra-rutr-gateway-admin-roller-og-bitvordr.md` er
       avgjort.
 - Endres API-et i Bitvordr, må `frontend/src/lib/bitvordr.ts` følge med.
+
+## Enkel tilgang: uten grupper (21.12.2026)
+
+Jørn besluttet 21.12.2026 å forenkle tilgangen. Det var for mange ting å
+vurdere på kryss og tvers. Tilgangen er nå rettighet, rolle og tildeling.
+
+- [x] Gruppene er fjernet: migreringen 0008 sletter `gruppe`,
+      `gruppe_firma`, `gruppe_drengr` og `gruppe_rolle`. Fanen «Grupper»,
+      gruppene på firmakortet og i listene, og `api/grupper` er borte.
+- [x] Regelen som står igjen: super admin kan gi alle roller. En
+      firma-admin kan gi en rolle i sitt firma når hen har hver rettighet
+      i rollen selv. Det er nytt at en firma-admin kan gi alle roller uten
+      rettigheter (også leietager, leverandør og student), og at hen kan gi
+      videre en rolle hen selv har. Ingen var firma-admin da dette ble
+      gjort. Trengs en grense senere, er det ett felt på rollen
+      («kan gis av firma-admin»), ikke grupper.
+- [x] Én rettighet per Drengr er regelen (`<drengr>:bruk`), og oppdeling
+      skjer bare på beskjed fra Jørn. Står i `AGENTS.md` og
+      `docs/koble-til-kontakter.md`.
+- [x] Ingen Drengr brukte gruppene. De sto ikke i `oidc/userinfo` eller
+      `api/tjeneste/…`.
+- [x] Prøvene: Rust, vitest og 18 i Playwright. Hendelsene «Gruppe laget»
+      og «Gruppe endret» står fortsatt i loggen.
+- Spesifikasjonen Rev 2 (kapittel 3) og planen for etappe 2 beskriver
+  fortsatt gruppene. De er historiske; dette avsnittet gjelder foran dem.
 
 ## Grenser
 

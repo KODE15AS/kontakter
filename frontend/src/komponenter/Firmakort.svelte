@@ -4,7 +4,7 @@
   import { Sender } from '../lib/sender.svelte'
   import { person_merke } from '../lib/status'
   import { felt_for } from '../lib/tid'
-  import type { Firma, Grupper } from '../lib/typer'
+  import type { Firma } from '../lib/typer'
   import Merke from './Merke.svelte'
   import Skuff from './Skuff.svelte'
 
@@ -15,8 +15,6 @@
   let redigerer = $state(false)
   let navn = $state('')
   let orgnr = $state('')
-  let grupper = $state<number[]>([])
-  let alle_grupper = $state<Grupper | null>(null)
   let skjemafeil = $state('')
   let vis_inaktive = $state(false)
   const sender = new Sender()
@@ -34,20 +32,12 @@
     }
   }
 
-  async function rediger() {
+  function rediger() {
     if (!firma) return
     navn = firma.navn
     orgnr = firma.orgnr ?? ''
-    grupper = firma.grupper.map((g) => g.id)
     skjemafeil = ''
     redigerer = true
-    if (!alle_grupper) {
-      try {
-        alle_grupper = await api.hent<Grupper>('api/grupper')
-      } catch (x) {
-        skjemafeil = melding(x)
-      }
-    }
   }
 
   async function lagre(e: Event) {
@@ -55,7 +45,7 @@
     await sender.send(async () => {
       skjemafeil = ''
       try {
-        firma = await api.put<Firma>(`api/firmaer/${id}`, { navn, orgnr: orgnr || null, grupper })
+        firma = await api.put<Firma>(`api/firmaer/${id}`, { navn, orgnr: orgnr || null })
         redigerer = false
         app.toast('Lagret')
         app.endret()
@@ -100,7 +90,6 @@
       <div class="rad">
         <Merke merke={firma.aktiv ? { signal: 'gronn', tekst: 'Aktivt' } : { signal: 'gra', tekst: 'Deaktivert' }} />
         {#if firma.fiken_kontakt_id}<span class="etikett">i Fiken</span>{/if}
-        {#each firma.grupper as g (g.id)}<span class="etikett">{g.navn}</span>{/each}
         {#if super_admin && !redigerer}
           <button type="button" class="lenke hoyre" onclick={rediger}>Rediger</button>
         {/if}
@@ -119,14 +108,6 @@
               {#if felt === 'orgnr'}<p class="feil" role="alert">{skjemafeil}</p>{/if}
             </div>
           </div>
-          {#if alle_grupper}
-            <fieldset class="grupper">
-              <legend>Grupper (hvilke roller firmaet kan gi)</legend>
-              {#each alle_grupper.grupper as g (g.id)}
-                <label class="valg"><input type="checkbox" value={g.id} bind:group={grupper} /> {g.navn}</label>
-              {/each}
-            </fieldset>
-          {/if}
           {#if skjemafeil && !['navn', 'orgnr'].includes(felt)}<p class="feil" role="alert">{skjemafeil}</p>{/if}
           <div class="knapper">
             <button class="k15-btn k15-btn-primary liten" type="submit" disabled={sender.opptatt}>Lagre</button>
@@ -174,7 +155,7 @@
     <section class="blokk">
       <h3>Roller du kan gi her</h3>
       {#if firma.roller_kan_gis.length === 0}
-        <p class="svak">Ingen. Firmaet er ikke med i en gruppe som gir roller.</p>
+        <p class="svak">Ingen. Du kan bare gi roller med rettigheter du har selv.</p>
       {:else}
         {#each firma.roller_kan_gis as r (r.id)}
           <span class="etikett">{r.navn}{r.krever_sluttid ? ' (med sluttid)' : ''}</span>
@@ -217,13 +198,6 @@
   .kontakt dd {
     margin: 0;
     color: var(--k15-tekst);
-  }
-  .grupper {
-    border: 1px solid var(--k15-linje);
-    border-radius: 10px;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px 16px;
   }
   .rad h3 {
     margin: 0;

@@ -1,6 +1,6 @@
-//! Tilgangsstyring for super admin: rettighetene (katalogen, per Drengr),
-//! roller (samlinger av rettigheter) og grupper (hvilke roller et firma kan
-//! gi, og fra hvilke Drengr). Alt forvaltes her; Drengene spør Kontakter.
+//! Tilgangsstyring for super admin: rettighetene (katalogen, per Drengr) og
+//! rollene (samlinger av rettigheter). Alt forvaltes her; Drengene spør
+//! Kontakter.
 //! Endringer krever bekreftet innlogging (`krev_bekreftet`).
 //!
 //! En agent som kobler en Drengr til innloggingen, registrerer rettighetene
@@ -15,7 +15,7 @@ use serde_json::{json, Map, Value};
 use sqlx::{PgConnection, PgPool};
 
 use crate::feil::{id_fra, Feil};
-use crate::firma::{id_liste, json_fra, objekt, tekst_liste, valgfri_bool};
+use crate::firma::{json_fra, objekt, tekst_liste, valgfri_bool};
 use crate::tilgang::{Innlogget, ALT};
 use crate::{hendelse, normaliser, Tilstand};
 
@@ -282,8 +282,6 @@ const ROLLE_JSON: &str = "json_build_object('id', r.id, 'slug', r.slug, 'navn', 
     'fast', r.slug in ('super-admin', 'firma-admin'), \
     'rettigheter', coalesce((select json_agg(rr.rettighet order by rr.rettighet) \
         from rolle_rettighet rr where rr.rolle_id = r.id), '[]'::json), \
-    'grupper', coalesce((select json_agg(g.navn order by g.navn) from gruppe_rolle gr \
-        join gruppe g on g.id = gr.gruppe_id where gr.rolle_id = r.id), '[]'::json), \
     'antall_lopende', (select count(*) from tildeling t where t.rolle_id = r.id \
         and (t.gyldig_til is null or t.gyldig_til > now())))";
 
@@ -449,166 +447,6 @@ pub async fn endre_rolle(
             Some(json!({ "felter": felter }))).await?;
     }
     let svar = rolle_json(&mut tx, id).await?;
-    tx.commit().await?;
-    Ok(Json(svar))
-}
-
-const GRUPPE_JSON: &str = "json_build_object('id', g.id, 'slug', g.slug, 'navn', g.navn, \
-    'firmaer', coalesce((select json_agg(json_build_object('id', f.id, 'navn', f.navn) order by lower(f.navn)) \
-        from gruppe_firma gf join firma f on f.id = gf.firma_id where gf.gruppe_id = g.id), '[]'::json), \
-    'drengr', coalesce((select json_agg(gd.drengr order by gd.drengr) from gruppe_drengr gd \
-        where gd.gruppe_id = g.id), '[]'::json), \
-    'roller', coalesce((select json_agg(json_build_object('id', r.id, 'navn', r.navn) order by lower(r.navn)) \
-        from gruppe_rolle gr join rolle r on r.id = gr.rolle_id where gr.gruppe_id = g.id), '[]'::json))";
-
-async fn gruppe_json(conn: &mut PgConnection, id: i64) -> Result<Value, Feil> {
-    let tekst: Option<String> =
-        sqlx::query_scalar(&format!("select {GRUPPE_JSON}::text from gruppe g where g.id = $1"))
-            .bind(id)
-            .fetch_optional(conn)
-            .await?;
-    tekst.map(json_fra).ok_or_else(Feil::ikke_funnet)
-}
-
-pub async fn grupper(
-    State(t): State<Tilstand>,
-    Extension(inn): Extension<Innlogget>,
-) -> Result<Json<Value>, Feil> {
-    inn.krev_super()?;
-    let tekst: String = sqlx::query_scalar(&format!(
-        "select json_build_object('grupper', coalesce(json_agg({GRUPPE_JSON} order by lower(g.navn)), '[]'::json), \
-            'drengr', (select coalesce(json_agg(distinct drengr), '[]'::json) from rettighet))::text from gruppe g"
-    ))
-    .fetch_one(&t.db)
-    .await?;
-    Ok(Json(json_fra(tekst)))
-}
-
-async fn sett_gruppe(conn: &mut PgConnection, id: i64, o: &Map<String, Value>) -> Result<Vec<&'static str>, Feil> {
-    let mut felter = Vec::new();
-    if let Some(v) = o.get("firmaer") {
-        let ider = id_liste(v, "Firmaer må være en liste med tall")?;
-        let kjente: i64 = sqlx::query_scalar("select count(*) from firma where id = any($1)")
-            .bind(&ider)
-            .fetch_one(&mut *conn)
-            .await?;
-        if kjente as usize != ider.len() {
-            return Err(Feil::bad("Ukjent firma"));
-        }
-        sqlx::query("delete from gruppe_firma where gruppe_id = $1").bind(id).execute(&mut *conn).await?;
-        sqlx::query("insert into gruppe_firma (gruppe_id, firma_id) select $1, unnest($2::bigint[])")
-            .bind(id)
-            .bind(&ider)
-            .execute(&mut *conn)
-            .await?;
-        felter.push("firmaer");
-    }
-    if let Some(v) = o.get("drengr") {
-        let navn = tekst_liste(v, "Drengr må være en liste med tekst")?;
-        if !navn.iter().all(|d| normaliser::slug_gyldig(d)) {
-            return Err(Feil::bad("Ukjent Drengr"));
-        }
-        sqlx::query("delete from gruppe_drengr where gruppe_id = $1").bind(id).execute(&mut *conn).await?;
-        sqlx::query("insert into gruppe_drengr (gruppe_id, drengr) select $1, unnest($2::text[])")
-            .bind(id)
-            .bind(&navn)
-            .execute(&mut *conn)
-            .await?;
-        felter.push("drengr");
-    }
-    if let Some(v) = o.get("roller") {
-        let ider = id_liste(v, "Roller må være en liste med tall")?;
-        let kjente: i64 = sqlx::query_scalar("select count(*) from rolle where id = any($1)")
-            .bind(&ider)
-            .fetch_one(&mut *conn)
-            .await?;
-        if kjente as usize != ider.len() {
-            return Err(Feil::bad("Ukjent rolle"));
-        }
-        let super_rolle: bool = sqlx::query_scalar(
-            "select exists (select 1 from rolle_rettighet where rolle_id = any($1) and rettighet = 'kontakter:alt')",
-        )
-        .bind(&ider)
-        .fetch_one(&mut *conn)
-        .await?;
-        let kode15: bool = sqlx::query_scalar("select slug = 'kode15' from gruppe where id = $1")
-            .bind(id)
-            .fetch_one(&mut *conn)
-            .await?;
-        if super_rolle && !kode15 {
-            return Err(Feil::bad("Super admin kan bare gis i gruppen KODE15"));
-        }
-        sqlx::query("delete from gruppe_rolle where gruppe_id = $1").bind(id).execute(&mut *conn).await?;
-        sqlx::query("insert into gruppe_rolle (gruppe_id, rolle_id) select $1, unnest($2::bigint[])")
-            .bind(id)
-            .bind(&ider)
-            .execute(&mut *conn)
-            .await?;
-        felter.push("roller");
-    }
-    Ok(felter)
-}
-
-pub async fn ny_gruppe(
-    State(t): State<Tilstand>,
-    Extension(inn): Extension<Innlogget>,
-    kropp: Bytes,
-) -> Result<Json<Value>, Feil> {
-    inn.krev_super()?;
-    inn.krev_bekreftet()?;
-    let o = objekt(&kropp)?;
-    let navn = normaliser::krev_navn(&o)?;
-    let slug = slug_eller_fra_navn(&o, &navn)?;
-    let mut tx = t.db.begin().await?;
-    let finnes: bool = sqlx::query_scalar("select exists (select 1 from gruppe where slug = $1)")
-        .bind(&slug)
-        .fetch_one(&mut *tx)
-        .await?;
-    if finnes {
-        return Err(Feil::bad("Det finnes alt en gruppe med dette kortnavnet"));
-    }
-    let id: i64 = sqlx::query_scalar("insert into gruppe (slug, navn) values ($1, $2) returning id")
-        .bind(&slug)
-        .bind(&navn)
-        .fetch_one(&mut *tx)
-        .await?;
-    sett_gruppe(&mut tx, id, &o).await?;
-    hendelse::skriv(&mut *tx, Some(inn.person_id), "gruppe.opprettet", Some(&format!("gruppe:{id}")), None,
-        Some(json!({ "slug": slug }))).await?;
-    let svar = gruppe_json(&mut tx, id).await?;
-    tx.commit().await?;
-    Ok(Json(svar))
-}
-
-pub async fn endre_gruppe(
-    State(t): State<Tilstand>,
-    Extension(inn): Extension<Innlogget>,
-    Path(id): Path<String>,
-    kropp: Bytes,
-) -> Result<Json<Value>, Feil> {
-    inn.krev_super()?;
-    inn.krev_bekreftet()?;
-    let id = id_fra(&id)?;
-    let o = objekt(&kropp)?;
-    let mut tx = t.db.begin().await?;
-    let navn0: Option<String> = sqlx::query_scalar("select navn from gruppe where id = $1 for update")
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await?;
-    let navn0 = navn0.ok_or_else(Feil::ikke_funnet)?;
-    let mut felter = sett_gruppe(&mut tx, id, &o).await?;
-    if o.contains_key("navn") {
-        let navn = normaliser::krev_navn(&o)?;
-        if navn != navn0 {
-            sqlx::query("update gruppe set navn = $2 where id = $1").bind(id).bind(&navn).execute(&mut *tx).await?;
-            felter.push("navn");
-        }
-    }
-    if !felter.is_empty() {
-        hendelse::skriv(&mut *tx, Some(inn.person_id), "gruppe.endret", Some(&format!("gruppe:{id}")), None,
-            Some(json!({ "felter": felter }))).await?;
-    }
-    let svar = gruppe_json(&mut tx, id).await?;
     tx.commit().await?;
     Ok(Json(svar))
 }

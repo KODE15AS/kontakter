@@ -26,6 +26,10 @@ En rettighet heter `<drengr>:<slug>`, for eksempel `nokkel:port`.
 som gir hele Drengr'en. Del bare opp når Jørn har sagt at noen skal kunne
 mindre enn andre i dag. Registrer ikke rettigheter for senere bruk.
 
+Tilgangen har tre begreper: rettighet, rolle og tildeling (en person får
+en rolle i ett firma, med eller uten sluttid). Grupper finnes ikke lenger
+(21.12.2026).
+
 **Agenten som kobler en Drengr til innloggingen, registrerer rettighetene
 i Kontakter selv** (Jørn 15.12.2026), på raven:
 

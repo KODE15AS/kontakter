@@ -499,7 +499,6 @@ async fn de_farligste_handlingene_krever_bekreftelse_med_ny_kode() {
     let r = o.post("/api/roller", json!({"navn": "Ny"})).await;
     assert_eq!(r.0, 403);
     assert_eq!(r.1["bekreft"], true);
-    assert_eq!(o.post("/api/grupper", json!({"navn": "Ny"})).await.1["bekreft"], true);
     assert_eq!(o.post("/api/rettigheter", json!({"drengr": "nokkel", "slug": "x", "navn": "X"})).await.1["bekreft"], true);
     assert_eq!(o.put(&format!("/api/firmaer/{f}"), json!({"aktiv": false})).await.1["bekreft"], true);
     let kode15 = o.kode15().await;

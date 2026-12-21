@@ -29,7 +29,7 @@
       (f) =>
         (vis_inaktive || f.aktiv) &&
         (vis_private || !f.privat) &&
-        treff(sok, [f.navn, f.orgnr, ...f.grupper]),
+        treff(sok, [f.navn, f.orgnr]),
     ),
   )
   const private_antall = $derived(firmaer.filter((f) => f.privat).length)
@@ -98,7 +98,7 @@
 {/if}
 
 <div class="filterlinje">
-  <input type="search" placeholder="Søk på navn, org.nr. eller gruppe" aria-label="Søk i firmaer" bind:value={sok} />
+  <input type="search" placeholder="Søk på navn eller org.nr." aria-label="Søk i firmaer" bind:value={sok} />
   <label class="valg"><input type="checkbox" bind:checked={vis_inaktive} /> Vis deaktiverte</label>
   {#if private_antall > 0}
     <label class="valg"><input type="checkbox" bind:checked={vis_private} /> Vis privatpersoner ({private_antall})</label>
@@ -114,7 +114,6 @@
         <th>Navn</th>
         <th class="skjul-smal">Org.nr.</th>
         <th>Personer</th>
-        <th class="skjul-smal">Grupper</th>
         <th>Status</th>
       </tr>
     </thead>
@@ -132,7 +131,6 @@
           </td>
           <td class="skjul-smal">{f.orgnr ?? ''}</td>
           <td>{f.antall_personer}</td>
-          <td class="skjul-smal">{#each f.grupper as g}<span class="etikett">{g}</span>{/each}</td>
           <td>
             {#if !f.aktiv}<Merke merke={{ signal: 'gra', tekst: 'Deaktivert' }} />
             {:else if f.fiken_kontakt_id}<Merke merke={{ signal: 'gronn', tekst: 'I Fiken' }} />
@@ -140,7 +138,7 @@
           </td>
         </tr>
       {:else}
-        <tr><td colspan="5" class="tom">{lastet ? 'Ingen treff.' : 'Laster …'}</td></tr>
+        <tr><td colspan="4" class="tom">{lastet ? 'Ingen treff.' : 'Laster …'}</td></tr>
       {/each}
     </tbody>
   </table>

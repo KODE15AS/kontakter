@@ -38,22 +38,6 @@ pub fn valgfri_id(o: &Map<String, Value>, felt: &str, melding: &str) -> Result<O
     }
 }
 
-/// En liste med tall, sortert og uten like.
-pub fn id_liste(v: &Value, melding: &str) -> Result<Vec<i64>, Feil> {
-    let Value::Array(a) = v else {
-        return Err(Feil::bad(melding));
-    };
-    let mut ut: Vec<i64> = Vec::new();
-    for x in a {
-        let id = x.as_i64().ok_or_else(|| Feil::bad(melding))?;
-        if !ut.contains(&id) {
-            ut.push(id);
-        }
-    }
-    ut.sort();
-    Ok(ut)
-}
-
 /// En liste med tekst, trimmet, sortert og uten like.
 pub fn tekst_liste(v: &Value, melding: &str) -> Result<Vec<String>, Feil> {
     let Value::Array(a) = v else {
@@ -136,9 +120,7 @@ pub async fn liste(
         "select coalesce(json_agg(r order by lower(r.navn), r.id), '[]'::json)::text from ( \
            select f.id, f.navn, f.orgnr, f.aktiv, f.privat, f.fiken_kontakt_id, \
                   (select count(*) from tilknytning k join person p on p.id = k.person_id \
-                   where k.firma_id = f.id and p.aktiv) as antall_personer, \
-                  coalesce((select json_agg(g.navn order by g.navn) from gruppe_firma gf \
-                            join gruppe g on g.id = gf.gruppe_id where gf.firma_id = f.id), '[]'::json) as grupper \
+                   where k.firma_id = f.id and p.aktiv) as antall_personer \
            from firma f where ($1::bigint[] is null or f.id = any($1))) r",
     )
     .bind(inn.omfang())
@@ -147,19 +129,15 @@ pub async fn liste(
     Ok(Json(json_fra(tekst)))
 }
 
-/// Rollene den innloggede kan gi i firmaet.
-pub async fn roller_som_kan_gis(
-    conn: &mut PgConnection,
-    inn: &Innlogget,
-    firma_id: i64,
-) -> Result<Value, Feil> {
+/// Rollene den innloggede kan gi. De er de samme i alle firmaene hen
+/// forvalter.
+pub async fn roller_som_kan_gis(conn: &mut PgConnection, inn: &Innlogget) -> Result<Value, Feil> {
     let tekst: String = sqlx::query_scalar(&format!(
         "select coalesce(json_agg(json_build_object('id', r.id, 'slug', r.slug, 'navn', r.navn, \
             'krever_sluttid', r.krever_sluttid) order by lower(r.navn)), '[]'::json)::text \
          from rolle r where r.id in ({ROLLER_SOM_KAN_GIS})"
     ))
     .bind(inn.super_admin)
-    .bind(firma_id)
     .bind(&inn.rettigheter)
     .fetch_one(conn)
     .await?;
@@ -171,8 +149,6 @@ async fn hent_firma(conn: &mut PgConnection, inn: &Innlogget, id: i64) -> Result
         "select json_build_object('id', f.id, 'navn', f.navn, 'orgnr', f.orgnr, 'aktiv', f.aktiv, \
             'privat', f.privat, 'fiken_kontakt_id', f.fiken_kontakt_id, \
             'opprettet', f.opprettet, 'endret', f.endret, \
-            'grupper', coalesce((select json_agg(json_build_object('id', g.id, 'navn', g.navn) order by g.navn) \
-                from gruppe_firma gf join gruppe g on g.id = gf.gruppe_id where gf.firma_id = f.id), '[]'::json), \
             'personer', coalesce((select json_agg(r order by lower(r.navn), r.id) from ( \
                 select p.id, p.navn, p.mobil, p.epost, p.aktiv, k.fiken_kontaktperson_id, \
                        coalesce((select json_agg(distinct ro.navn) from tildeling t join rolle ro on ro.id = t.rolle_id \
@@ -185,7 +161,7 @@ async fn hent_firma(conn: &mut PgConnection, inn: &Innlogget, id: i64) -> Result
     .fetch_optional(&mut *conn)
     .await?;
     let mut f = tekst.map(json_fra).ok_or_else(Feil::ikke_funnet)?;
-    let roller = roller_som_kan_gis(conn, inn, id).await?;
+    let roller = roller_som_kan_gis(conn, inn).await?;
     if let Value::Object(o) = &mut f {
         o.insert("roller_kan_gis".into(), roller);
     }
@@ -216,7 +192,7 @@ pub async fn roller(
         return Err(Feil::ikke_funnet());
     }
     let mut c = t.db.acquire().await?;
-    Ok(Json(roller_som_kan_gis(&mut c, &inn, id).await?))
+    Ok(Json(roller_som_kan_gis(&mut c, &inn).await?))
 }
 
 pub async fn ny(
@@ -304,35 +280,6 @@ pub async fn endre(
             }
             aktiv = a;
             felter.push("aktiv");
-        }
-    }
-
-    if let Some(v) = o.get("grupper") {
-        let ider = id_liste(v, "Grupper må være en liste med tall")?;
-        let for_: Vec<i64> = sqlx::query_scalar(
-            "select gruppe_id from gruppe_firma where firma_id = $1 order by gruppe_id",
-        )
-        .bind(id)
-        .fetch_all(&mut *tx)
-        .await?;
-        if ider != for_ {
-            let kjente: i64 = sqlx::query_scalar("select count(*) from gruppe where id = any($1)")
-                .bind(&ider)
-                .fetch_one(&mut *tx)
-                .await?;
-            if kjente as usize != ider.len() {
-                return Err(Feil::bad("Ukjent gruppe"));
-            }
-            sqlx::query("delete from gruppe_firma where firma_id = $1")
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
-            sqlx::query("insert into gruppe_firma (gruppe_id, firma_id) select unnest($2::bigint[]), $1")
-                .bind(id)
-                .bind(&ider)
-                .execute(&mut *tx)
-                .await?;
-            felter.push("grupper");
         }
     }
 

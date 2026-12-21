@@ -118,7 +118,6 @@
     <tr>
       <th>Rolle</th>
       <th>Rettigheter</th>
-      <th class="skjul-smal">Grupper</th>
       <th class="skjul-smal">Regler</th>
       <th>I bruk</th>
     </tr>
@@ -128,7 +127,6 @@
       <tr class="klikk" class:valgt={apen === r.id} onclick={() => (apen === r.id ? (apen = null) : apne(r))}>
         <td><strong>{r.navn}</strong> <span class="svak">{r.slug}</span></td>
         <td>{#each r.rettigheter as rt}<span class="etikett">{rt}</span>{:else}<span class="svak">ingen</span>{/each}</td>
-        <td class="skjul-smal">{#each r.grupper as g}<span class="etikett">{g}</span>{/each}</td>
         <td class="skjul-smal">
           {#if r.krever_sluttid}<span class="etikett">sluttid</span>{/if}
           {#if r.fiken}<span class="etikett">Fiken</span>{/if}
@@ -137,7 +135,7 @@
         <td>{r.antall_lopende}</td>
       </tr>
       {#if apen === r.id}
-        <tr><td colspan="5">{@render skjema()}</td></tr>
+        <tr><td colspan="4">{@render skjema()}</td></tr>
       {/if}
     {/each}
   </tbody>

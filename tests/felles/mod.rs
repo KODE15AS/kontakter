@@ -261,14 +261,6 @@ impl O {
             .unwrap()
     }
 
-    pub async fn gruppe(&self, slug: &str) -> i64 {
-        sqlx::query_scalar("select id from gruppe where slug = $1")
-            .bind(slug)
-            .fetch_one(&self.pool)
-            .await
-            .unwrap()
-    }
-
     pub async fn firma(&self, navn: &str, orgnr: Option<&str>) -> i64 {
         let r = self.post("/api/firmaer", serde_json::json!({"navn": navn, "orgnr": orgnr})).await;
         assert_eq!(r.0, 200, "{:?}", r.1);
