@@ -175,6 +175,20 @@ Bitvordr):
 når rutr-inngangen er bygget. Til da `http://kontakter:8000` på
 `drengr-nett`.
 
+### OIDC fra tjeneren over Øst-Vest
+
+Kodebyttet, userinfo og nøklene går fra tjeneren til Drengr'en over
+`http://kontakter.rutr.kode15.app` (i drift 21.12.2026):
+
+- Bare `/oidc/token`, `/oidc/userinfo` og `/oidc/jwks`. Resten svarer 404
+  fra rutr. Nettleseren går alltid til `https://kontakter.kode15.app`
+  (`oidc/authorize` og `oidc/logout`).
+- `iss` er fortsatt `https://kontakter.kode15.app`. Les oppsettet, og bytt
+  `token_endpoint`, `userinfo_endpoint` og `jwks_uri` til rutr-adressen.
+- Drengr'en må stå i `brukes_av` for ruten i drengregisteret i
+  `rutr-gateway`, ellers svarer rutr 403. I dag: `blogeditor`. Meld en ny
+  Drengr med en peker til `rutr-gateway/handover/`.
+
 ## 6. Sjekkliste for en ny Drengr
 
 1. Registrer rettighetene `<drengr>:<slug>` med `tjeneste rettighet ny`
