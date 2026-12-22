@@ -362,6 +362,9 @@ vurdere på kryss og tvers. Tilgangen er nå rettighet, rolle og tildeling.
       navnet er gyldig og ledig, og hver lagring lager én rettighet. Hver
       Drengr har «Ny rettighet for …». `POST api/rettigheter` krever
       typen (`slug`); den utledes ikke lenger av navnet.
+- [x] Personkortet (22.12.2026): boksen «Roller» har knappen «Redigere»,
+      som åpner valget av rolle for personen. Skuffen heter «Ny rolle» når
+      den åpnes fra et personkort, og «Gi adgang» ellers.
 - [ ] Jørn avgjør om agenter fortsatt skal kunne registrere rettigheter
       med `tjeneste rettighet ny`, eller om bare super admin lager dem.
 - [x] Ingen Drengr brukte gruppene. De sto ikke i `oidc/userinfo` eller

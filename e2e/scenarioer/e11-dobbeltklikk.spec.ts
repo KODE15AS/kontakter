@@ -40,7 +40,7 @@ test('e11-dobbeltklikk gi adgang', async ({ page }) => {
 
   await page.goto(`./#/personer/${p.id}`)
   await skuff(page, navn).getByRole('button', { name: 'Gi adgang' }).click()
-  const gi = skuff(page, 'Gi adgang')
+  const gi = skuff(page, 'Ny rolle')
   await gi.getByRole('radio', { name: 'Gjest' }).click()
   await gi.getByRole('button', { name: '1 time' }).dblclick()
   await expect(toast(page)).toContainText(`Gjest gitt til ${navn}`)

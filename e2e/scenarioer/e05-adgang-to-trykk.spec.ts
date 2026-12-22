@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test'
 import { lag_person, samle_feil, skuff, toast } from './hjelp'
 
-// Fra personkortet: «Gi adgang», rolle og «1 time». Personen og firmaet er
-// valgt fra før. Rollen vises med «utløper om 59 minutter» og et gult merke.
+// Fra personkortet: «Redigere» i boksen «Roller», rolle og «1 time». Personen
+// og firmaet er valgt fra før. Rollen vises med «utløper om 59 minutter» og et gult merke.
 test('e05-adgang-to-trykk', async ({ page }) => {
   const feil = samle_feil(page)
   const navn = `Tretrykk ${Date.now()}`
@@ -10,8 +10,8 @@ test('e05-adgang-to-trykk', async ({ page }) => {
 
   await page.goto(`./#/personer/${p.id}`)
   const kort = skuff(page, navn)
-  await kort.getByRole('button', { name: 'Gi adgang' }).click()
-  const gi = skuff(page, 'Gi adgang')
+  await kort.locator('section', { hasText: 'Roller' }).getByRole('button', { name: 'Redigere' }).click()
+  const gi = skuff(page, 'Ny rolle')
   await expect(gi.getByText(navn, { exact: true })).toBeVisible()
   await gi.getByRole('radio', { name: 'Gjest' }).click()
   await gi.getByRole('button', { name: '1 time' }).click()

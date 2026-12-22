@@ -250,7 +250,19 @@
     </section>
 
     <section class="blokk">
-      <h3>Roller</h3>
+      <div class="rad overskrift">
+        <h3>Roller</h3>
+        {#if person.aktiv}
+          <!-- Samme skuff som «Gi adgang» øverst, med personen valgt. -->
+          <button
+            type="button"
+            class="k15-btn k15-btn-secondary liten hoyre"
+            onclick={() => (app.gi_adgang = { person_id: id })}
+          >
+            Redigere
+          </button>
+        {/if}
+      </div>
       {#if lopende.length === 0}
         <p class="svak">Ingen roller nå.</p>
       {:else}
@@ -446,6 +458,12 @@
   }
   .hoyre {
     margin-left: auto;
+  }
+  .overskrift {
+    margin-bottom: 10px;
+  }
+  .overskrift h3 {
+    margin: 0;
   }
   .kontakt {
     display: grid;

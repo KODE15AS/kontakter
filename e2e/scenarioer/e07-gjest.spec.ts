@@ -10,7 +10,7 @@ test('e07-gjest', async ({ page }) => {
 
   await page.goto(`./#/personer/${p.id}`)
   await skuff(page, navn).getByRole('button', { name: 'Gi adgang' }).click()
-  const gi = skuff(page, 'Gi adgang')
+  const gi = skuff(page, 'Ny rolle')
   await gi.getByRole('radio', { name: 'Gjest' }).click()
   await expect(gi.getByRole('button', { name: '1 time' })).toBeVisible()
   await expect(gi.getByRole('button', { name: 'Uten sluttid' })).toHaveCount(0)

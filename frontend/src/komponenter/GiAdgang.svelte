@@ -190,7 +190,8 @@
   })
 </script>
 
-<Skuff tittel="Gi adgang" kicker="Ny rolle" onlukk={lukk}>
+<!-- Fra et personkort handler skuffen om rollene til personen. -->
+<Skuff tittel={person_id ? 'Ny rolle' : 'Gi adgang'} kicker={person_id ? 'Roller' : 'Ny rolle'} onlukk={lukk}>
   {#if !lastet}
     <p>Laster …</p>
   {:else}
