@@ -117,7 +117,7 @@
     <h3>{r ? `Rediger ${r.slug}` : 'Ny rettighet'}</h3>
     {#if !r}
       <p class="svak hjelp">
-        En rettighet heter <code>drengr:type</code>, for eksempel <code>blogeditor:bruk</code>. Du bestemmer begge
+        En rettighet heter <code>drengr:type</code>, for eksempel <code>blogeditor:redigere</code>. Du bestemmer begge
         delene. Hver lagring lager én rettighet.
       </p>
       <div class="rad">
@@ -143,7 +143,7 @@
           <input
             id="rettighet-slug"
             bind:value={slug}
-            placeholder="bruk"
+            placeholder="redigere"
             autocomplete="off"
             autocapitalize="none"
             spellcheck="false"

@@ -353,8 +353,11 @@ vurdere på kryss og tvers. Tilgangen er nå rettighet, rolle og tildeling.
 - [x] `tjeneste rettighet slett <drengr>:<slug> --av <drengr>` fjerner en
       rettighet som ikke ligger i noen rolle, og fører det i loggen.
       Rettighetene til Blogeditor ble slettet i drift 22.12.2026, etter at
-      Jørn hadde tatt dem ut av rollen. Jørn lager dem på nytt i flaten.
-      Rollen «Blogeditor» står tom, og klienten `blogeditor` er urørt.
+      Jørn hadde tatt dem ut av rollen.
+- [x] Blogeditor har én rettighet, `blogeditor:redigere`, som Jørn laget
+      i flaten 22.12.2026 og la i rollen «Blogeditor». Blogeditor er stilt
+      om til den og satt i drift samme dag, og de gamle navnene er fjernet
+      i `blogeditor`, `rutr-gateway`, `wordpress-kode15-no` og her.
 - [x] «Ny rettighet» i flaten (22.12.2026): super admin bestemmer selv
       `<drengr>:<type>`. Feltet «Drengr» foreslår alle Drengir med
       rettigheter eller innlogging gjennom Kontakter, og tar imot en ny.

@@ -3,8 +3,8 @@ import { del_feil, drengr_feil, fullt_navn } from './rettighet'
 
 describe('rettighet', () => {
   it('setter sammen drengr og type', () => {
-    expect(fullt_navn('blogeditor', 'bruk')).toBe('blogeditor:bruk')
-    expect(fullt_navn(' Blogeditor ', 'Bruk')).toBe('blogeditor:bruk')
+    expect(fullt_navn('blogeditor', 'redigere')).toBe('blogeditor:redigere')
+    expect(fullt_navn(' Blogeditor ', 'Redigere')).toBe('blogeditor:redigere')
     expect(fullt_navn('deploi-dns', 'godkjenn-2')).toBe('deploi-dns:godkjenn-2')
   })
 
@@ -12,7 +12,7 @@ describe('rettighet', () => {
     expect(fullt_navn('blogeditor', '')).toBeNull()
     expect(fullt_navn('', 'bruk')).toBeNull()
     expect(fullt_navn('blogeditor', 'skrive og publisere')).toBeNull()
-    expect(fullt_navn('blogeditor', 'blogeditor:bruk')).toBeNull()
+    expect(fullt_navn('blogeditor', 'blogeditor:redigere')).toBeNull()
     expect(fullt_navn('kontakter', 'alt')).toBeNull()
   })
 

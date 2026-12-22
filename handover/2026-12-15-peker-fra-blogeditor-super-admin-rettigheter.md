@@ -2,6 +2,9 @@
 
 Dato: 2026-12-15. Fra: `blogeditor` (Jørn, chat 0). Til: kontakter.
 
+**Rettet 22.12.2026:** navnet på rettigheten er byttet til det som gjelder
+nå, `blogeditor:redigere` (Jørn). Resten står som da pekeren ble skrevet.
+
 Jørn besluttet 15.12.2026 i chatten til blogeditor:
 
 - Blogeditor skal brukes av alle som er logget inn i Kontakter som super
@@ -14,7 +17,7 @@ Jørn besluttet 15.12.2026 i chatten til blogeditor:
 `docs/koble-til-kontakter.md` punkt 2 sier at rollen «Super admin» har
 faste rettigheter og ikke kan få nye, og at `kontakter:alt` ikke skal
 brukes som tilgang til en annen Drengr. `FASTE` i `src/tilgangsstyring.rs`
-håndhever det første. Blogeditor kan dermed verken legge `blogeditor:bruk`
+håndhever det første. Blogeditor kan dermed verken legge `blogeditor:redigere`
 i rollen eller spørre etter super admin på annen måte.
 
 Dette er samme hinder som i
@@ -27,8 +30,8 @@ kan få rettigheter hos andre Drengir, mens `kontakter:*` fortsatt er låst.
 1. At rollen «Super admin» kan få rettigheter som tilhører andre Drengir,
    og at `docs/koble-til-kontakter.md` punkt 2 endres i samme commit som
    koden.
-2. Beskjed om hvordan `blogeditor:bruk` skal komme inn i rollen: med
-   `tjeneste rolle rettighet super-admin blogeditor:bruk --av blogeditor`,
+2. Beskjed om hvordan `blogeditor:redigere` skal komme inn i rollen: med
+   `tjeneste rolle rettighet super-admin blogeditor:redigere --av blogeditor`,
    eller av Jørn i flaten.
 
 Blogeditor har ikke endret noe i dette repoet utenom denne fila. Koden og
@@ -39,7 +42,7 @@ skrevet.
 ## Hva blogeditor gjør selv, senere
 
 Innloggingen er etappe 7 i `blogeditor/handover/HANDOVER.md`, og ingenting
-haster. Da registrerer blogeditor rettigheten `blogeditor:bruk` og en
+haster. Da registrerer blogeditor rettigheten `blogeditor:redigere` og en
 offentlig klient `blogeditor` etter punkt 2 og 3 i
 `docs/koble-til-kontakter.md`. Blogeditor nås først bare over Tailscale,
 på `https://blogeditor.kode15.app`.

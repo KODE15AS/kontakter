@@ -1,4 +1,4 @@
-// Navnet på en rettighet: `<drengr>:<type>`, for eksempel `blogeditor:bruk`.
+// Navnet på en rettighet: `<drengr>:<type>`, for eksempel `blogeditor:redigere`.
 // Super admin skriver begge delene selv. Samme regel som i serveren
 // (`normaliser::slug_gyldig`): små bokstaver, tall og bindestrek.
 
