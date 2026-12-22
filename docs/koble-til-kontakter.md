@@ -145,8 +145,8 @@ kan ikke holde på en hemmelighet. Den registreres som offentlig klient
   adresse, som `rutr-gateway` gjør med `/auth/token` til `oidc/token`.
 
 Offentlige klienter i drift: `rutr-gateway` (14.12.2026),
-`jorn-impersonated` (14.12.2026), `deploi-dns` (15.12.2026) og `bitvordr`
-(15.12.2026).
+`jorn-impersonated` (14.12.2026), `deploi-dns` (15.12.2026), `bitvordr`
+(15.12.2026) og `blogeditor` (22.12.2026, kodebyttet over Øst-Vest).
 
 Trenger en Drengr å vite at personen logget inn med passkey og ikke kode
 på SMS, står det i `amr` i ID-tokenet: `["hwk", "user"]` for passkey,
