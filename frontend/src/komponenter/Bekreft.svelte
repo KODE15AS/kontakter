@@ -4,11 +4,13 @@
   import { app } from '../lib/app.svelte'
   import { bekreft as med_passkey, nettleseren_kan, passkey_feil } from '../lib/passkey'
   import { Sender } from '../lib/sender.svelte'
+  import { varighet } from '../lib/tid'
   import type { PasskeyRad } from '../lib/typer'
   import Skuff from './Skuff.svelte'
 
-  // De farligste handlingene krever at innloggingen er bekreftet de siste 15
-  // minuttene. Passkey når personen har en, ellers kode på SMS.
+  // De farligste handlingene krever at innloggingen er bekreftet nylig: 15
+  // minutter, eller det super admin har valgt for personen. Passkey når
+  // personen har en, ellers kode på SMS.
   let { ferdig }: { ferdig: (ok: boolean) => void } = $props()
 
   let har_passkey = $state(false)
@@ -67,7 +69,7 @@
 
 <Skuff tittel="Bekreft at det er deg" kicker="Sikkerhet" onlukk={() => ferdig(false)}>
   <section class="blokk">
-    <p>Denne endringen krever at du bekrefter innloggingen. Det gjelder de neste 15 minuttene.</p>
+    <p>Denne endringen krever at du bekrefter innloggingen. Bekreftelsen gjelder i {varighet(app.meg?.bekreft_minutter ?? 15)}.</p>
     {#if har_passkey}
       <div class="knapper">
         <button type="button" class="k15-btn k15-btn-primary" disabled={sender.opptatt} onclick={passkey}>

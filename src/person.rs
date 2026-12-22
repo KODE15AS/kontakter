@@ -59,6 +59,7 @@ fn opptatt(paa_mobil: bool) -> Feil {
 /// Personen med firmaene og rollene i firmaene den innloggede ser.
 const PERSON_JSON: &str = "json_build_object('id', p.id, 'navn', p.navn, 'mobil', p.mobil, 'epost', p.epost, \
     'mobil_bekreftet', p.mobil_bekreftet, 'epost_bekreftet', p.epost_bekreftet, 'aktiv', p.aktiv, \
+    'bekreft_minutter', p.bekreft_minutter, \
     'firmaer', coalesce((select json_agg(json_build_object('id', f.id, 'navn', f.navn, 'privat', f.privat, \
             'fiken_kontaktperson_id', k.fiken_kontaktperson_id, 'fiken_kontakt_id', f.fiken_kontakt_id) \
             order by lower(f.navn)) \
@@ -462,6 +463,44 @@ pub async fn legg_til_firma(
 
 /// `POST api/personer/{id}/firmaer/{firma_id}/fjern`: personen hører ikke
 /// lenger til firmaet. Rollene der avsluttes. Personen må ha minst ett firma.
+/// `PUT api/personer/{id}/bekreftelse` med `minutter`: hvor lenge en
+/// innlogging eller bekreftelse gjelder for personen før de farligste
+/// handlingene krever en ny. Bare super admin, og bare med en innlogging
+/// som selv er bekreftet: en gammel økt kan ikke forlenge seg selv.
+pub async fn bekreftelse(
+    State(t): State<Tilstand>,
+    Extension(inn): Extension<Innlogget>,
+    Path(id): Path<String>,
+    kropp: Bytes,
+) -> Result<Json<Value>, Feil> {
+    inn.krev_super()?;
+    inn.krev_bekreftet()?;
+    let id = id_fra(&id)?;
+    let o = objekt(&kropp)?;
+    let minutter = o
+        .get("minutter")
+        .and_then(Value::as_i64)
+        .filter(|m| tilgang::BEKREFT_VALG.contains(m))
+        .ok_or_else(|| Feil::bad("Velg 15 minutter, 1 time, 4 timer eller 12 timer"))?;
+    let mut tx = t.db.begin().await?;
+    let fra: Option<i32> = sqlx::query_scalar("select bekreft_minutter from person where id = $1 for update")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    let fra = i64::from(fra.ok_or_else(Feil::ikke_funnet)?);
+    if fra != minutter {
+        sqlx::query("update person set bekreft_minutter = $2 where id = $1")
+            .bind(id)
+            .bind(minutter as i32)
+            .execute(&mut *tx)
+            .await?;
+        hendelse::skriv(&mut *tx, Some(inn.person_id), "person.bekreftelse_endret", Some(&format!("person:{id}")), None,
+            Some(json!({ "fra": fra, "til": minutter }))).await?;
+    }
+    tx.commit().await?;
+    Ok(Json(json!({ "bekreft_minutter": minutter })))
+}
+
 pub async fn fjern_firma(
     State(t): State<Tilstand>,
     Extension(inn): Extension<Innlogget>,

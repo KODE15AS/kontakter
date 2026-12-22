@@ -158,6 +158,7 @@ pub fn app(tilstand: Tilstand) -> Router {
         .route("/api/personer/{id}/firmaer/{firma}/fjern", post(person::fjern_firma))
         .route("/api/personer/{id}/invitasjon", post(nokkel::send_invitasjon))
         .route("/api/personer/{id}/logg-ut", post(innlogging::logg_ut_person))
+        .route("/api/personer/{id}/bekreftelse", put(person::bekreftelse))
         .route("/api/tildelinger", post(tildeling::gi))
         .route("/api/tildelinger/{id}/endre", post(tildeling::endre))
         .route("/api/tildelinger/{id}/avslutt", post(tildeling::avslutt))

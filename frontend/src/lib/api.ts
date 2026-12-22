@@ -22,7 +22,7 @@ export function melding(x: unknown): string {
 type Metode = 'GET' | 'POST' | 'PUT'
 
 // De farligste handlingene svarer 403 med `bekreft: true` når innloggingen er
-// eldre enn 15 minutter. Da spør flaten om passkey eller kode, og kallet
+// eldre enn det som gjelder for personen (15 minutter som standard). Da spør flaten om passkey eller kode, og kallet
 // prøves én gang til.
 let bekreft: (() => Promise<boolean>) | null = null
 

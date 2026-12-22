@@ -371,6 +371,14 @@ vurdere på kryss og tvers. Tilgangen er nå rettighet, rolle og tildeling.
       personkortet og fra siden «Personer», som har «Ny person» i stedet
       (samme skjema, åpnet på ny person). «I dag», «Firmaer», firmakortet
       og Ctrl+K har fortsatt «Gi adgang».
+- [x] Tid mellom bekreftelser per person (22.12.2026, migrering 0009):
+      super admin velger på personkortet, under «Passkeys», hvor lenge en
+      innlogging eller bekreftelse gjelder for personen før de farligste
+      handlingene krever en ny: 15 minutter (standard), 1 time, 4 timer
+      eller 12 timer. `PUT api/personer/{id}/bekreftelse` krever super
+      admin og en innlogging som selv er bekreftet, og føres i loggen.
+      Utkastet om passkey på tailnet-adresser fra 14.12 er forkastet
+      (Jørn 22.12): tilgangen styres fra Kontakter, ikke tailnettet.
 - [ ] Jørn avgjør om agenter fortsatt skal kunne registrere rettigheter
       med `tjeneste rettighet ny`, eller om bare super admin lager dem.
 - [x] Ingen Drengr brukte gruppene. De sto ikke i `oidc/userinfo` eller

@@ -3,7 +3,7 @@
   import { app } from '../lib/app.svelte'
   import { Sender } from '../lib/sender.svelte'
   import { invitasjon_merke, person_merke, tildeling_merke } from '../lib/status'
-  import { felt_for, siden, tid_igjen, vis_tid } from '../lib/tid'
+  import { BEKREFT_VALG, felt_for, siden, tid_igjen, varighet, vis_tid } from '../lib/tid'
   import type { FirmaRad, Kanal, Person, Tildeling } from '../lib/typer'
   import Hurtigvalg from './Hurtigvalg.svelte'
   import Merke from './Merke.svelte'
@@ -30,6 +30,23 @@
   const sender = new Sender()
 
   let logg_ut_sikker = $state(false)
+  let bekreft = $state('15')
+
+  /** Hvor lenge en innlogging eller bekreftelse gjelder for personen. */
+  async function sett_bekreftelse() {
+    const minutter = Number(bekreft)
+    await sender.send(async () => {
+      try {
+        await api.put(`api/personer/${id}/bekreftelse`, { minutter })
+        if (app.meg?.id === id) app.meg = { ...app.meg, bekreft_minutter: minutter }
+        app.toast(`Bekreftelsen gjelder nå i ${varighet(minutter)}`)
+        await last()
+      } catch (x) {
+        app.toast(melding(x), 'feil')
+        bekreft = String(person?.bekreft_minutter ?? 15)
+      }
+    })
+  }
 
   async function logg_ut_overalt() {
     if (!person) return
@@ -55,6 +72,7 @@
   async function last() {
     try {
       person = await api.hent<Person>(`api/personer/${id}`)
+      bekreft = String(person.bekreft_minutter)
       na = new Date()
       if (person.mobil === null) kanal = 'epost'
     } catch (x) {
@@ -376,6 +394,18 @@
       <section class="blokk">
         <h3>Passkeys</h3>
         <Passkeyliste person={person.id} />
+        <div class="felt bekreftelse">
+          <label for="pk-bekreft">Bekreft på nytt etter</label>
+          <select id="pk-bekreft" bind:value={bekreft} disabled={sender.opptatt} onchange={sett_bekreftelse}>
+            {#each BEKREFT_VALG as m (m)}
+              <option value={String(m)}>{varighet(m)}{m === 15 ? ' (standard)' : ''}</option>
+            {/each}
+          </select>
+          <p class="svak">
+            Så lenge gjelder en innlogging eller en bekreftelse med passkey eller kode. Etterpå spør Kontakter på
+            nytt før roller og rettigheter endres, og før en ny passkey legges til.
+          </p>
+        </div>
       </section>
       <section class="blokk">
         <h3>Innlogging</h3>
@@ -486,6 +516,17 @@
   }
   .legg-til {
     margin-top: 10px;
+  }
+  .bekreftelse {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--k15-linje);
+  }
+  .bekreftelse select {
+    max-width: 240px;
+  }
+  .bekreftelse p {
+    margin: 6px 0 0;
   }
   .liste a {
     color: var(--k15-blaagraa-mork);

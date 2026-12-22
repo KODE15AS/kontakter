@@ -39,6 +39,16 @@ export function kl(iso: string): string {
   return `${d.hour}.${d.minute}`
 }
 
+/** Hvor lenge en innlogging eller bekreftelse kan gjelde, i minutter (`tilgang.rs`). */
+export const BEKREFT_VALG = [15, 60, 240, 720]
+
+/** Minutter i klartekst: «15 minutter», «1 time», «4 timer». */
+export function varighet(minutter: number): string {
+  if (minutter < 60 || minutter % 60 !== 0) return `${minutter} minutter`
+  const timer = minutter / 60
+  return timer === 1 ? '1 time' : `${timer} timer`
+}
+
 /** Tiden som er igjen på en adgang, i klartekst. */
 export function tid_igjen(gyldig_til: string | null, na: Date = new Date()): string {
   if (gyldig_til === null) return 'uten sluttid'

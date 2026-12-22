@@ -373,6 +373,7 @@ pub async fn meg(
                 "admin": inn.admin(),
                 "metode": inn.metode,
                 "passkey_mulig": t.webauthn.is_some(),
+                "bekreft_minutter": inn.bekreft_minutter,
                 "super_admin": inn.super_admin,
                 "firmaer": firmaer.into_iter().map(|(id, navn)| json!({"id": id, "navn": navn})).collect::<Vec<_>>(),
                 "nokkel_koblet": t.nokkel.is_some(),
@@ -403,23 +404,24 @@ fn sesjonstoken(headere: &HeaderMap) -> Option<String> {
 /// forlenger den til 12 timer fra nå (høyst 7 dager fra innloggingen).
 async fn hent_sesjon(db: &PgPool, token: &str) -> Result<Option<Innlogget>, sqlx::Error> {
     let hash = sha(token);
-    let rad: Option<(i64, String, String, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(&format!(
+    let rad: Option<(i64, String, String, chrono::DateTime<chrono::Utc>, i32)> = sqlx::query_as(&format!(
         "update sesjon s set utloper = least(now() + interval '{SESJON_SIDEN_SIST}', \
                                              s.opprettet + interval '{SESJON_HOEYST}') \
          from person p \
          where s.hash = $1 and p.id = s.person_id \
            and s.utloper > now() and s.opprettet + interval '{SESJON_HOEYST}' > now() \
            and p.aktiv and {KAN_LOGGE_INN} \
-         returning p.id, p.navn, s.metode, s.bekreftet"
+         returning p.id, p.navn, s.metode, s.bekreftet, p.bekreft_minutter"
     ))
     .bind(&hash)
     .fetch_optional(db)
     .await?;
     match rad {
-        Some((person_id, navn, metode, bekreftet)) => {
+        Some((person_id, navn, metode, bekreftet, bekreft_minutter)) => {
             let mut inn = tilgang::last(db, person_id, navn, hash).await?;
             inn.metode = metode;
             inn.bekreftet = bekreftet;
+            inn.bekreft_minutter = bekreft_minutter.into();
             Ok(Some(inn))
         }
         None => Ok(None),

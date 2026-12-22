@@ -12,8 +12,12 @@ use sqlx::{PgConnection, PgPool};
 use crate::feil::Feil;
 
 /// Hvor lenge en innlogging eller bekreftelse gjelder for de farligste
-/// handlingene.
+/// handlingene, når super admin ikke har valgt noe annet for personen.
 pub const BEKREFTET_I_MINUTTER: i64 = 15;
+
+/// Det super admin kan velge for en person: 15 minutter, 1 time, 4 timer
+/// eller 12 timer (`person.bekreft_minutter`).
+pub const BEKREFT_VALG: [i64; 4] = [15, 60, 240, 720];
 
 pub const ALT: &str = "kontakter:alt";
 pub const EGET_FIRMA: &str = "kontakter:eget-firma";
@@ -33,6 +37,8 @@ pub struct Innlogget {
     pub metode: String,
     /// Siste innlogging eller bekreftelse i denne sesjonen.
     pub bekreftet: DateTime<Utc>,
+    /// Hvor lenge den gjelder for de farligste handlingene.
+    pub bekreft_minutter: i64,
 }
 
 impl Innlogget {
@@ -62,11 +68,12 @@ impl Innlogget {
         self.super_admin || !self.firmaer.is_empty()
     }
 
-    /// De farligste handlingene krever at innloggingen er bekreftet de siste
-    /// 15 minuttene. Svaret 403 har `bekreft: true`, så flaten kan spørre om
+    /// De farligste handlingene krever at innloggingen er bekreftet nylig:
+    /// de siste 15 minuttene, eller så lenge super admin har valgt for
+    /// personen. Svaret 403 har `bekreft: true`, så flaten kan spørre om
     /// passkey eller kode og prøve igjen.
     pub fn krev_bekreftet(&self) -> Result<(), Feil> {
-        if Utc::now() - self.bekreftet <= Duration::minutes(BEKREFTET_I_MINUTTER) {
+        if Utc::now() - self.bekreftet <= Duration::minutes(self.bekreft_minutter) {
             Ok(())
         } else {
             Err(Feil::ny(StatusCode::FORBIDDEN, "Bekreft at det er deg før du gjør dette")
@@ -123,6 +130,7 @@ pub async fn last(
         rettigheter,
         metode: "sms".to_string(),
         bekreftet: Utc::now(),
+        bekreft_minutter: BEKREFTET_I_MINUTTER,
     })
 }
 

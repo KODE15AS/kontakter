@@ -8,6 +8,8 @@ export type Meg = {
   admin: boolean
   metode: 'sms' | 'passkey'
   passkey_mulig: boolean
+  /** Hvor lenge en innlogging eller bekreftelse gjelder for de farligste handlingene. */
+  bekreft_minutter: number
   super_admin: boolean
   firmaer: { id: number; navn: string }[]
   nokkel_koblet: boolean
@@ -99,6 +101,8 @@ export type Invitasjon = {
 export type Kanal = 'sms' | 'epost' | 'begge'
 
 export type Person = PersonRad & {
+  /** Hvor lenge en innlogging eller bekreftelse gjelder for personen. */
+  bekreft_minutter: number
   tildelinger: Tildeling[]
   invitasjoner: Invitasjon[]
   kan_endre: boolean

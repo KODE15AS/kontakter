@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dato_kl, er_utlopt, felt_for, kl, siden, tid_igjen, valg_for, vis_tid } from './tid'
+import { BEKREFT_VALG, dato_kl, er_utlopt, felt_for, kl, siden, tid_igjen, valg_for, varighet, vis_tid } from './tid'
 
 const NA = new Date('2026-12-09T10:00:00Z')
 
@@ -68,5 +68,11 @@ describe('vis_tid', () => {
   it('viser norsk tid uavhengig av nettleserens sone', () => {
     // 12:00 UTC i desember er 13:00 i Oslo.
     expect(vis_tid('2026-12-09T12:00:00Z')).toContain('13')
+  })
+})
+
+describe('varighet', () => {
+  it('skriver valgene for bekreftelse i klartekst', () => {
+    expect(BEKREFT_VALG.map(varighet)).toEqual(['15 minutter', '1 time', '4 timer', '12 timer'])
   })
 })

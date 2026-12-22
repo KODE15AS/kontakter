@@ -15,6 +15,7 @@
     'person.endret': 'Person endret',
     'person.aktivert': 'Person aktivert',
     'person.deaktivert': 'Person deaktivert',
+    'person.bekreftelse_endret': 'Tid mellom bekreftelser endret',
     'firma.opprettet': 'Firma laget',
     'firma.endret': 'Firma endret',
     'tilknytning.ny': 'Lagt til i firma',

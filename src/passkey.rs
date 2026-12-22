@@ -138,8 +138,8 @@ async fn brukt(
 
 // --- Legge til -------------------------------------------------------------------
 
-/// `POST api/passkey/ny/start`. Krever innlogging som er bekreftet de siste
-/// 15 minuttene.
+/// `POST api/passkey/ny/start`. Krever innlogging som er bekreftet nylig
+/// (`krev_bekreftet`).
 pub async fn ny_start(
     State(t): State<Tilstand>,
     Extension(inn): Extension<Innlogget>,

@@ -490,6 +490,37 @@ async fn gammel_sesjon(o: &O) {
 }
 
 #[tokio::test]
+async fn super_admin_velger_hvor_lenge_bekreftelsen_gjelder() {
+    let o = oppsett().await;
+    let meg = o.get("/api/meg").await.1["id"].as_i64().unwrap();
+    assert_eq!(o.get("/api/meg").await.1["bekreft_minutter"], 15);
+    let sti = format!("/api/personer/{meg}/bekreftelse");
+
+    feil(&o.put(&sti, json!({"minutter": 30})).await, 400, "Velg 15 minutter, 1 time, 4 timer eller 12 timer");
+    feil(&o.put(&sti, json!({})).await, 400, "Velg 15 minutter, 1 time, 4 timer eller 12 timer");
+    let r = o.put(&sti, json!({"minutter": 60})).await;
+    assert_eq!(r.0, 200, "{:?}", r.1);
+    assert_eq!(o.get("/api/meg").await.1["bekreft_minutter"], 60);
+    assert_eq!(o.get(&format!("/api/personer/{meg}")).await.1["bekreft_minutter"], 60);
+    let logget: i64 = sqlx::query_scalar("select count(*) from hendelse where hva = 'person.bekreftelse_endret'")
+        .fetch_one(&o.pool).await.unwrap();
+    assert_eq!(logget, 1);
+
+    // 16 minutter etter innloggingen: ingen ny bekreftelse med 1 time.
+    gammel_sesjon(&o).await;
+    assert_eq!(o.post("/api/roller", json!({"navn": "Etter 16 minutter"})).await.0, 200);
+
+    // Etter en time spørres det igjen. Det gjelder også valget selv, så en
+    // gammel økt kan ikke forlenge seg.
+    sqlx::query("update sesjon set bekreftet = now() - interval '61 minutes'").execute(&o.pool).await.unwrap();
+    let r = o.post("/api/roller", json!({"navn": "Etter 61 minutter"})).await;
+    assert_eq!(r.0, 403);
+    assert_eq!(r.1["bekreft"], true);
+    assert_eq!(o.put(&sti, json!({"minutter": 720})).await.1["bekreft"], true);
+    assert_eq!(o.get("/api/meg").await.1["bekreft_minutter"], 60);
+}
+
+#[tokio::test]
 async fn de_farligste_handlingene_krever_bekreftelse_med_ny_kode() {
     let o = oppsett().await;
     let f = o.firma("A", None).await;
