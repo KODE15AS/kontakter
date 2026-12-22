@@ -49,7 +49,7 @@ eller roller selv.
 | Omstart av Blogeditor: rett inn igjen med `prompt=none` | Virker: omstart 12:38:04, innlogget 12:38:06 |
 | `/ide/` uten innlogging: ramme og WebSocket | 401 |
 | En innlogget person uten rollen | Ikke prøvd med en ekte person. Svaret er en kort side med «Logg ut» |
-| «Logg ut overalt» i Kontakter | Ikke prøvd (Jørn hoppet over) |
+| «Logg ut overalt» i Kontakter, og inn igjen | Virker (Jørn 22.12) |
 | `bash sjekk.sh` i blogeditor | Grønn før hver commit |
 
 Én ting å vite: e-posten til Jørn i Kontakter er `jorn@kode15.no`, ikke
