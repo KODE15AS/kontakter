@@ -112,7 +112,12 @@ async fn rettighetskatalogen_forvaltes_i_kontakter_og_drengene_kan_ikke_melde_in
     ]}));
 
     feil(&o.post("/api/rettigheter", json!({"drengr": "nokkel", "slug": "port", "navn": "X"})).await, 400,
-        "Det finnes alt en rettighet med dette kortnavnet");
+        "Rettigheten nokkel:port finnes alt");
+    // Typen skrives av super admin. Den utledes ikke av navnet.
+    feil(&o.post("/api/rettigheter", json!({"drengr": "nokkel", "navn": "Ny dør"})).await, 400, "Typen mangler");
+    feil(&o.post("/api/rettigheter", json!({"drengr": "nokkel", "slug": "Ny dør", "navn": "X"})).await, 400,
+        "Typen kan bare ha små bokstaver, tall og bindestrek");
+    feil(&o.post("/api/rettigheter", json!({"slug": "x", "navn": "X"})).await, 400, "Drengr mangler");
     feil(&o.post("/api/rettigheter", json!({"drengr": "kontakter", "slug": "x", "navn": "X"})).await, 400,
         "Rettighetene til Kontakter er faste");
     feil(&o.post("/api/rettigheter", json!({"drengr": "Nøkkel", "slug": "x", "navn": "X"})).await, 400,

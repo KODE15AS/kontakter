@@ -54,8 +54,10 @@ async fn rettighet_json(conn: &mut PgConnection, slug: &str) -> Result<Value, Fe
     tekst.map(json_fra).ok_or_else(Feil::ikke_funnet)
 }
 
-/// `POST api/rettigheter` med `drengr`, `slug` (uten Drengen) og `navn`.
-/// Gir for eksempel `nokkel:port`.
+/// `POST api/rettigheter` med `drengr`, `slug` (typen, uten Drengr'en) og
+/// `navn`. Lager nøyaktig én rettighet, `<drengr>:<type>`, for eksempel
+/// `nokkel:port`. Super admin skriver begge delene selv; ingenting utledes
+/// av navnet.
 pub async fn ny_rettighet(
     State(t): State<Tilstand>,
     Extension(inn): Extension<Innlogget>,
@@ -75,7 +77,13 @@ pub async fn ny_rettighet(
     if drengr == "kontakter" {
         return Err(Feil::bad("Rettighetene til Kontakter er faste"));
     }
-    let slug = slug_eller_fra_navn(&o, &navn)?;
+    let slug = match normaliser::valgfri_tekst(&o, "slug")? {
+        Some(Some(s)) => s,
+        _ => return Err(Feil::bad("Typen mangler")),
+    };
+    if !normaliser::slug_gyldig(&slug) {
+        return Err(Feil::bad("Typen kan bare ha små bokstaver, tall og bindestrek"));
+    }
     let full = format!("{drengr}:{slug}");
     let mut tx = t.db.begin().await?;
     let ny: Option<String> = sqlx::query_scalar(
@@ -89,7 +97,7 @@ pub async fn ny_rettighet(
     .fetch_optional(&mut *tx)
     .await?;
     if ny.is_none() {
-        return Err(Feil::bad("Det finnes alt en rettighet med dette kortnavnet"));
+        return Err(Feil::bad(format!("Rettigheten {full} finnes alt")));
     }
     hendelse::skriv(&mut *tx, Some(inn.person_id), "rettighet.opprettet", Some(&format!("rettighet:{full}")), None,
         Some(json!({ "navn": navn }))).await?;

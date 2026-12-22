@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { tick } from 'svelte'
   import { api, melding } from '../../lib/api'
   import { app } from '../../lib/app.svelte'
+  import { del, del_feil, drengr_feil, fullt_navn } from '../../lib/rettighet'
   import { Sender } from '../../lib/sender.svelte'
   import { siden } from '../../lib/tid'
   import type { Rettighet, Tjeneste } from '../../lib/typer'
@@ -34,16 +36,31 @@
     if (x.endret_av_navn) return x.endret_av_navn
     return x.endret_agent ? `agenten i ${x.endret_agent}` : ''
   }
-  const kjente_drengr = $derived([...new Set(rettigheter.map((r) => r.drengr))].filter((d) => d !== 'kontakter'))
+  // Forslagene i feltet «Drengr»: alle som har rettigheter, og alle som
+  // logger inn gjennom Kontakter. Feltet tar også imot en ny Drengr.
+  const kjente_drengr = $derived(per_drengr.map((d) => d.drengr).filter((d) => d !== 'kontakter'))
+
+  // Ny rettighet: det fulle navnet vises mens super admin skriver.
+  const fullt = $derived(fullt_navn(drengr, slug))
+  const finnes = $derived(fullt !== null && rettigheter.some((r) => r.slug === fullt))
+  const kan_lagre = $derived(fullt !== null && !finnes && navn.trim() !== '')
+
+  /** Åpner «Ny rettighet», med Drengr'en fylt ut når den er kjent. */
+  async function ny(for_drengr = '') {
+    skjemafeil = ''
+    apen = ''
+    drengr = for_drengr
+    slug = ''
+    navn = ''
+    aktiv = true
+    await tick()
+    document.getElementById(for_drengr ? 'rettighet-slug' : 'rettighet-drengr')?.focus()
+  }
 
   function apne(r: Rettighet | null) {
     skjemafeil = ''
     if (r === null) {
-      apen = ''
-      drengr = ''
-      slug = ''
-      navn = ''
-      aktiv = true
+      void ny()
     } else {
       apen = r.slug
       navn = r.navn
@@ -57,7 +74,7 @@
       skjemafeil = ''
       try {
         if (apen === '') {
-          const r = await api.post<Rettighet>('api/rettigheter', { drengr: drengr.trim(), slug: slug.trim() || undefined, navn })
+          const r = await api.post<Rettighet>('api/rettigheter', { drengr: del(drengr), slug: del(slug), navn })
           app.toast(`Rettigheten ${r.slug} er laget`)
         } else {
           await api.put(`api/rettigheter/${apen}`, { navn, aktiv })
@@ -99,30 +116,63 @@
   <form class="skjema rettighetskjema" onsubmit={lagre}>
     <h3>{r ? `Rediger ${r.slug}` : 'Ny rettighet'}</h3>
     {#if !r}
+      <p class="svak hjelp">
+        En rettighet heter <code>drengr:type</code>, for eksempel <code>blogeditor:bruk</code>. Du bestemmer begge
+        delene. Hver lagring lager én rettighet.
+      </p>
       <div class="rad">
         <div class="felt">
-          <label for="rettighet-drengr">Tjeneste (Drengr)</label>
-          <input id="rettighet-drengr" list="kjente-drengr" bind:value={drengr} placeholder="nokkel" />
+          <label for="rettighet-drengr">Drengr</label>
+          <input
+            id="rettighet-drengr"
+            list="kjente-drengr"
+            bind:value={drengr}
+            placeholder="blogeditor"
+            autocomplete="off"
+            autocapitalize="none"
+            spellcheck="false"
+          />
           <datalist id="kjente-drengr">
             {#each kjente_drengr as d}<option value={d}></option>{/each}
           </datalist>
+          {#if drengr_feil(drengr)}<p class="feil" role="alert">{drengr_feil(drengr)}</p>{/if}
         </div>
+        <span class="kolon" aria-hidden="true">:</span>
         <div class="felt">
-          <label for="rettighet-slug">Kortnavn</label>
-          <input id="rettighet-slug" bind:value={slug} placeholder="port" />
+          <label for="rettighet-slug">Type</label>
+          <input
+            id="rettighet-slug"
+            bind:value={slug}
+            placeholder="bruk"
+            autocomplete="off"
+            autocapitalize="none"
+            spellcheck="false"
+          />
+          {#if del_feil(slug)}<p class="feil" role="alert">{del_feil(slug)}</p>{/if}
         </div>
       </div>
+      <p class="blir" aria-live="polite">
+        {#if finnes}
+          <span class="feil">Rettigheten <code>{fullt}</code> finnes alt.</span>
+        {:else if fullt}
+          Rettigheten blir <code class="fullt">{fullt}</code>
+        {:else}
+          <span class="svak">Velg eller skriv Drengr, og skriv typen.</span>
+        {/if}
+      </p>
     {/if}
     <div class="felt">
       <label for="rettighet-navn">Navn</label>
-      <input id="rettighet-navn" bind:value={navn} placeholder="Åpne hovedporten" />
+      <input id="rettighet-navn" bind:value={navn} placeholder="Skrive og publisere i Blogeditor" />
     </div>
     {#if r}
       <label class="valg"><input type="checkbox" bind:checked={aktiv} /> Aktiv</label>
     {/if}
     {#if skjemafeil}<p class="feil" role="alert">{skjemafeil}</p>{/if}
     <div class="knapper">
-      <button class="k15-btn k15-btn-primary liten" type="submit" disabled={sender.opptatt}>Lagre</button>
+      <button class="k15-btn k15-btn-primary liten" type="submit" disabled={sender.opptatt || (!r && !kan_lagre)}>
+        Lagre
+      </button>
       <button class="k15-btn k15-btn-secondary liten" type="button" onclick={() => (apen = null)}>Avbryt</button>
     </div>
   </form>
@@ -138,8 +188,11 @@
       som «{d.tjeneste.navn}». Registrert {siden(d.tjeneste.endret)}{hvem(d.tjeneste) ? ` av ${hvem(d.tjeneste)}` : ''}.
     </p>
   {/if}
+  {#if d.drengr !== 'kontakter'}
+    <button type="button" class="lenke ny-for" onclick={() => ny(d.drengr)}>Ny rettighet for {d.drengr}</button>
+  {/if}
   {#if d.liste.length === 0}
-    <p class="svak innlogging">Ingen egne rettigheter: alle som er logget inn, slipper til.</p>
+    <p class="svak innlogging">Ingen rettigheter er registrert for denne Drengr'en.</p>
   {:else}
   <table class="tabell">
     <thead>
@@ -203,6 +256,32 @@
     display: flex;
     gap: 12px;
     flex-wrap: wrap;
+    align-items: flex-start;
+  }
+  .hjelp {
+    margin: 0 0 10px;
+  }
+  .kolon {
+    font-weight: 700;
+    font-size: 20px;
+    /* På høyde med skrivefeltene, under ledetekstene. */
+    margin-top: 28px;
+    color: var(--k15-noytralgraa);
+  }
+  .blir {
+    margin: 8px 0 12px;
+  }
+  .fullt {
+    font-size: 15px;
+    font-weight: 700;
+    background: var(--k15-hvit);
+    border: 1px solid var(--k15-linje);
+    border-radius: 6px;
+    padding: 2px 8px;
+  }
+  .ny-for {
+    display: block;
+    margin: 0 0 8px;
   }
   h3 {
     margin: 20px 0 6px;

@@ -351,9 +351,19 @@ vurdere på kryss og tvers. Tilgangen er nå rettighet, rolle og tildeling.
       skjer bare på beskjed fra Jørn. Står i `AGENTS.md` og
       `docs/koble-til-kontakter.md`.
 - [x] `tjeneste rettighet slett <drengr>:<slug> --av <drengr>` fjerner en
-      rettighet som ikke ligger i noen rolle, og fører det i loggen. Den
-      overflødige rettigheten for publisering i Blogeditor er slettet i
-      drift. Blogeditor har bare `blogeditor:bruk`.
+      rettighet som ikke ligger i noen rolle, og fører det i loggen.
+      Rettighetene til Blogeditor ble slettet i drift 22.12.2026, etter at
+      Jørn hadde tatt dem ut av rollen. Jørn lager dem på nytt i flaten.
+      Rollen «Blogeditor» står tom, og klienten `blogeditor` er urørt.
+- [x] «Ny rettighet» i flaten (22.12.2026): super admin bestemmer selv
+      `<drengr>:<type>`. Feltet «Drengr» foreslår alle Drengir med
+      rettigheter eller innlogging gjennom Kontakter, og tar imot en ny.
+      Det fulle navnet vises mens man skriver, «Lagre» er stengt til
+      navnet er gyldig og ledig, og hver lagring lager én rettighet. Hver
+      Drengr har «Ny rettighet for …». `POST api/rettigheter` krever
+      typen (`slug`); den utledes ikke lenger av navnet.
+- [ ] Jørn avgjør om agenter fortsatt skal kunne registrere rettigheter
+      med `tjeneste rettighet ny`, eller om bare super admin lager dem.
 - [x] Ingen Drengr brukte gruppene. De sto ikke i `oidc/userinfo` eller
       `api/tjeneste/…`.
 - [x] Prøvene: Rust, vitest og 18 i Playwright. Hendelsene «Gruppe laget»
