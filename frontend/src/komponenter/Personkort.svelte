@@ -177,17 +177,6 @@
 </script>
 
 <Skuff tittel={person?.navn ?? 'Person'} kicker="Person" {onlukk}>
-  {#snippet handlinger()}
-    {#if person?.aktiv}
-      <button
-        type="button"
-        class="k15-btn k15-btn-primary liten"
-        onclick={() => (app.gi_adgang = { person_id: id })}
-      >
-        Gi adgang
-      </button>
-    {/if}
-  {/snippet}
 
   {#if !person}
     {#if feil}<p class="feil" role="alert">{feil}</p>{:else}<p>Laster …</p>{/if}
@@ -253,7 +242,7 @@
       <div class="rad overskrift">
         <h3>Roller</h3>
         {#if person.aktiv}
-          <!-- Samme skuff som «Gi adgang» øverst, med personen valgt. -->
+          <!-- Åpner valget av rolle, med personen valgt. -->
           <button
             type="button"
             class="k15-btn k15-btn-secondary liten hoyre"

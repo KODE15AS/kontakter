@@ -39,7 +39,8 @@ test('e11-dobbeltklikk gi adgang', async ({ page }) => {
   const poster = tell_kall(page, 'POST', /\/api\/tildelinger$/)
 
   await page.goto(`./#/personer/${p.id}`)
-  await skuff(page, navn).getByRole('button', { name: 'Gi adgang' }).click()
+  await skuff(page, navn).getByRole('button', { name: 'Redigere' }).click()
+  await expect(skuff(page, navn).getByRole('button', { name: 'Gi adgang' })).toHaveCount(0)
   const gi = skuff(page, 'Ny rolle')
   await gi.getByRole('radio', { name: 'Gjest' }).click()
   await gi.getByRole('button', { name: '1 time' }).dblclick()

@@ -74,7 +74,9 @@
 <div class="hode">
   <h2>Personer</h2>
   <div class="handlinger">
-    <button type="button" class="k15-btn k15-btn-primary" onclick={() => (app.gi_adgang = {})}>Gi adgang</button>
+    <button type="button" class="k15-btn k15-btn-primary" onclick={() => (app.gi_adgang = { ny_person: true })}>
+      Ny person
+    </button>
   </div>
 </div>
 
@@ -138,7 +140,7 @@
       {:else}
         <tr>
           <td colspan="5" class="tom">
-            {#if !lastet}Laster …{:else if personer.length === 0}Ingen personer ennå. Trykk «Gi adgang» for å legge til den første.{:else}Ingen treff.{/if}
+            {#if !lastet}Laster …{:else if personer.length === 0}Ingen personer ennå. Trykk «Ny person» for å legge til den første.{:else}Ingen treff.{/if}
           </td>
         </tr>
       {/each}

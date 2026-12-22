@@ -4,7 +4,8 @@
 
 import type { Meg } from './typer'
 
-export type GiAdgang = { person_id?: number; firma_id?: number } | null
+/** `ny_person`: skuffen åpner rett på skjemaet for en ny person. */
+export type GiAdgang = { person_id?: number; firma_id?: number; ny_person?: boolean } | null
 
 export type Toast = {
   id: number

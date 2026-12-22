@@ -79,7 +79,7 @@ export async function gi(page: Page, person_id: number, firma_id: number, slug: 
   return r.json.tildeling.id
 }
 
-/** Skuffen med tittelen (personkort, firmakort, «Gi adgang» eller «Ny rolle»). */
+/** Skuffen med tittelen (personkort, firmakort, «Gi adgang», «Ny person» eller «Ny rolle»). */
 export function skuff(page: Page, tittel: string): Locator {
   return page.getByRole('dialog', { name: tittel })
 }

@@ -1,16 +1,15 @@
 import { expect, test } from '@playwright/test'
 import { nytt_nummer, samle_feil, skuff, toast } from './hjelp'
 
-// «Gi adgang» for en ny privatperson: personen, firmaet i navnet og rollen i
+// «Ny person» for en ny privatperson: personen, firmaet i navnet og rollen i
 // ett kall. Firmaet står i firmalista under privatpersoner.
 test('e03-privatperson', async ({ page }) => {
   const feil = samle_feil(page)
   const navn = `Kari Prøve ${Date.now()}`
 
   await page.goto('./#/personer')
-  await page.getByRole('button', { name: 'Gi adgang' }).click()
-  const gi = skuff(page, 'Gi adgang')
-  await gi.getByRole('button', { name: '+ Ny person' }).click()
+  await page.getByRole('button', { name: 'Ny person', exact: true }).click()
+  const gi = skuff(page, 'Ny person')
   await gi.getByLabel('Navn', { exact: true }).fill(navn)
   await gi.getByLabel('Mobil').fill(nytt_nummer())
   await gi.getByLabel('Firma').selectOption('privat')

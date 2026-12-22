@@ -248,7 +248,11 @@
     {/if}
 
     {#if app.gi_adgang}
-      <GiAdgang person_id={app.gi_adgang.person_id} firma_id={app.gi_adgang.firma_id} />
+      <GiAdgang
+        person_id={app.gi_adgang.person_id}
+        firma_id={app.gi_adgang.firma_id}
+        ny_person={app.gi_adgang.ny_person}
+      />
     {/if}
 
     {#if app.palett}

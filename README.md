@@ -45,7 +45,8 @@ derfor gis av alle firma-admin. Én rettighet per Drengr er regelen
 En person kan høre til flere firmaer. Mobil og e-post er unike. Finnes de
 alt i et annet firma, spør flaten om personen skal høre til begge.
 
-Flaten har startsiden «I dag», «Gi adgang» fra alle sider, personkort og
+Flaten har startsiden «I dag», «Ny person» på siden «Personer», «Redigere»
+for rollene på personkortet, «Gi adgang» på «I dag» og «Firmaer», personkort og
 firmakort i et sidepanel, søk som filtrerer mens man skriver, Ctrl+K,
 statusmerker i signalfargene og kvittering med «Angre».
 

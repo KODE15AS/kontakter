@@ -12,9 +12,8 @@ test('e04-duplikat', async ({ page }) => {
 
   const fyll = async (firma: number) => {
     await page.goto('./#/personer')
-    await page.getByRole('button', { name: 'Gi adgang' }).click()
-    const gi = skuff(page, 'Gi adgang')
-    await gi.getByRole('button', { name: '+ Ny person' }).click()
+    await page.getByRole('button', { name: 'Ny person', exact: true }).click()
+    const gi = skuff(page, 'Ny person')
     await gi.getByLabel('Navn', { exact: true }).fill('Andre Navn')
     await gi.getByLabel('Mobil').fill(kari.mobil)
     await gi.getByLabel('Firma').selectOption(String(firma))

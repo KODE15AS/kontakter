@@ -364,7 +364,10 @@ vurdere på kryss og tvers. Tilgangen er nå rettighet, rolle og tildeling.
       typen (`slug`); den utledes ikke lenger av navnet.
 - [x] Personkortet (22.12.2026): boksen «Roller» har knappen «Redigere»,
       som åpner valget av rolle for personen. Skuffen heter «Ny rolle» når
-      den åpnes fra et personkort, og «Gi adgang» ellers.
+      den åpnes fra et personkort. «Gi adgang» er slettet fra toppen av
+      personkortet og fra siden «Personer», som har «Ny person» i stedet
+      (samme skjema, åpnet på ny person). «I dag», «Firmaer», firmakortet
+      og Ctrl+K har fortsatt «Gi adgang».
 - [ ] Jørn avgjør om agenter fortsatt skal kunne registrere rettigheter
       med `tjeneste rettighet ny`, eller om bare super admin lager dem.
 - [x] Ingen Drengr brukte gruppene. De sto ikke i `oidc/userinfo` eller

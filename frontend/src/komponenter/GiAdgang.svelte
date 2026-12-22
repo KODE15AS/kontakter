@@ -9,7 +9,16 @@
   import Hurtigvalg from './Hurtigvalg.svelte'
   import Skuff from './Skuff.svelte'
 
-  let { person_id, firma_id }: { person_id?: number; firma_id?: number } = $props()
+  let {
+    person_id,
+    firma_id,
+    ny_person: apne_ny = false,
+  }: { person_id?: number; firma_id?: number; ny_person?: boolean } = $props()
+
+  // Fra et personkort handler skuffen om rollene til personen. Fra «Ny
+  // person» åpner den på skjemaet for en ny person.
+  const tittel = $derived(person_id ? 'Ny rolle' : apne_ny ? 'Ny person' : 'Gi adgang')
+  const kicker = $derived(person_id ? 'Roller' : apne_ny ? 'Personer' : 'Ny rolle')
 
   const super_admin = $derived(app.meg?.super_admin ?? false)
 
@@ -173,6 +182,7 @@
       const [p, f] = await Promise.all([api.hent<PersonRad[]>('api/personer'), api.hent<FirmaRad[]>('api/firmaer')])
       personer = p
       firmaer = f
+      if (apne_ny) ny = true
       if (person_id) {
         const p0 = p.find((x) => x.id === person_id)
         if (p0) velg_person(p0)
@@ -190,8 +200,7 @@
   })
 </script>
 
-<!-- Fra et personkort handler skuffen om rollene til personen. -->
-<Skuff tittel={person_id ? 'Ny rolle' : 'Gi adgang'} kicker={person_id ? 'Roller' : 'Ny rolle'} onlukk={lukk}>
+<Skuff {tittel} {kicker} onlukk={lukk}>
   {#if !lastet}
     <p>Laster …</p>
   {:else}
