@@ -379,6 +379,11 @@ vurdere på kryss og tvers. Tilgangen er nå rettighet, rolle og tildeling.
       admin og en innlogging som selv er bekreftet, og føres i loggen.
       Utkastet om passkey på tailnet-adresser fra 14.12 er forkastet
       (Jørn 22.12): tilgangen styres fra Kontakter, ikke tailnettet.
+- [x] Flisen «Passkey» på «I dag» (27.12.2026): rute 05 i full bredde,
+      med antall passkeys den innloggede har og en illustrasjon. Pekeren
+      over flisen viser de tre stegene i en innlogging, og et trykk åpner
+      skuffen «Slik virker passkey» med hele forklaringen og veien til
+      «Min innlogging». README har seksjonen «Passkey».
 - [ ] Jørn avgjør om agenter fortsatt skal kunne registrere rettigheter
       med `tjeneste rettighet ny`, eller om bare super admin lager dem.
 - [x] Ingen Drengr brukte gruppene. De sto ikke i `oidc/userinfo` eller

@@ -18,7 +18,8 @@ tjenester. Andre tjenester leser registeret gjennom et API.
 ## Hva dette er
 
 En Drengr: ett repo, én container (`kontakter`). Super admin (KODE15) og
-firma-admin (sitt eget firma) logger inn med kode på SMS. De legger inn
+firma-admin (sitt eget firma) logger inn med passkey eller kode på SMS
+(se «Passkey»). De legger inn
 firmaer og personer, gir roller med sluttid, og sender nøkkelinvitasjoner
 gjennom Drengen Nøkkel. Agenten som kobler en tjeneste til innloggingen,
 registrerer rettighetene til tjenesten, og tjenestene spør registeret
@@ -45,7 +46,8 @@ derfor gis av alle firma-admin. Én rettighet per Drengr er regelen
 En person kan høre til flere firmaer. Mobil og e-post er unike. Finnes de
 alt i et annet firma, spør flaten om personen skal høre til begge.
 
-Flaten har startsiden «I dag», «Ny person» på siden «Personer», «Redigere»
+Flaten har startsiden «I dag» (med flisen «Passkey», som forklarer
+innloggingen), «Ny person» på siden «Personer», «Redigere»
 for rollene på personkortet, «Gi adgang» på «I dag» og «Firmaer», personkort og
 firmakort i et sidepanel, søk som filtrerer mens man skriver, Ctrl+K,
 statusmerker i signalfargene og kvittering med «Angre».
@@ -62,6 +64,21 @@ Kontakter (`frontend/src/lib/bitvordr.ts`, se `bitvordr/README.md`).
   Tjenesten lager tabellene selv ved oppstart (`migrations/`).
 - Containeren står på `drengr-nett` og `postgres-nett`, med porten
   `127.0.0.1:8000`.
+
+## Passkey
+
+Personene logger inn med passkey (WebAuthn): fingeravtrykk, ansikt eller
+PIN på enheten, i stedet for kode på SMS. Koden på SMS virker fortsatt.
+
+- Passkeyene er bundet til `kode15.app` (`PASSKEY_RP_ID` i `compose.yaml`)
+  og gjelder alle tjenestene som logger inn gjennom Kontakter.
+- Den private nøkkelen blir på enheten. Databasen har bare offentlige
+  nøkler.
+- Hver person legger til sine egne under «Min innlogging», én per enhet.
+- Passkey eller kode bekrefter også de farligste handlingene, som å endre
+  roller og rettigheter.
+- Tjeneren bruker `webauthn-rs` (`src/passkey.rs`). Nettleseren bruker
+  `navigator.credentials` direkte (`frontend/src/lib/passkey.ts`).
 
 ## Kjøre og sjekke
 

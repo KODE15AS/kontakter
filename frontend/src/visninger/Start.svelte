@@ -2,13 +2,29 @@
   import { api, melding } from '../lib/api'
   import { app } from '../lib/app.svelte'
   import { tildeling_merke } from '../lib/status'
-  import { kl, siden } from '../lib/tid'
-  import type { Oversikt, Varsel } from '../lib/typer'
+  import { kl, siden, varighet } from '../lib/tid'
+  import type { Oversikt, PasskeyRad, Varsel } from '../lib/typer'
   import Merke from '../komponenter/Merke.svelte'
+  import PasskeyForklaring from '../komponenter/PasskeyForklaring.svelte'
+  import PasskeyIllustrasjon from '../komponenter/PasskeyIllustrasjon.svelte'
+  import Skuff from '../komponenter/Skuff.svelte'
 
   let oversikt = $state<Oversikt | null>(null)
   let varsler = $state<Varsel[]>([])
   let feil = $state('')
+  // Flisen «Passkey»: hvor mange den innloggede har, og skuffen med forklaringen.
+  let passkeys = $state<number | null>(null)
+  let vis_passkey = $state(false)
+
+  function apne_passkey(e: Event) {
+    e.preventDefault()
+    vis_passkey = true
+  }
+
+  function til_min_innlogging() {
+    vis_passkey = false
+    app.min_innlogging = true
+  }
 
   function hilsen(): string {
     const t = Number(new Date().toLocaleString('en-GB', { timeZone: 'Europe/Oslo', hour: 'numeric', hourCycle: 'h23' }))
@@ -28,6 +44,10 @@
         varsler = v
       })
       .catch((x) => (feil = melding(x)))
+    api
+      .hent<{ passkeys: PasskeyRad[] }>('api/passkey')
+      .then((s) => (passkeys = s.passkeys.length))
+      .catch(() => (passkeys = null))
   })
 </script>
 
@@ -69,6 +89,26 @@
       <h3>Utløper i dag</h3>
       <p>Roller som slutter før midnatt</p>
     </a>
+    <div class="passkey-flis">
+      <a class="k15-rute flis" href="#/" aria-haspopup="dialog" onclick={apne_passkey}>
+        <span class="tekst">
+          <span class="k15-nummer">05</span>
+          <span class="tall">{passkeys ?? '–'}</span>
+          <h3>Passkey</h3>
+          <p>
+            {passkeys === 0
+              ? 'Du har ingen ennå. Se hvordan du logger inn uten kode på SMS'
+              : 'Slik logger du inn uten kode på SMS'}
+          </p>
+        </span>
+        <span class="mini" aria-hidden="true"><PasskeyIllustrasjon /></span>
+      </a>
+      <!-- Vises når pekeren står over flisen. Det samme står i skuffen. -->
+      <div class="mer k15-card" aria-hidden="true">
+        <PasskeyForklaring />
+        <p class="svak hint">Trykk på flisen for hele forklaringen.</p>
+      </div>
+    </div>
   </div>
 
   <div class="to-kol">
@@ -115,12 +155,126 @@
   <p>Laster …</p>
 {/if}
 
+{#if vis_passkey}
+  <Skuff tittel="Slik virker passkey" kicker="Innlogging" onlukk={() => (vis_passkey = false)}>
+    <section class="blokk">
+      <PasskeyForklaring />
+    </section>
+    <section class="blokk">
+      <h3>Kom i gang</h3>
+      <p>
+        Trykk på navnet ditt øverst og velg «Legg til passkey på denne enheten». Legg til én på hver enhet du
+        bruker. Etter det står «Logg inn med passkey» først på innloggingssiden.
+      </p>
+      <button type="button" class="k15-btn k15-btn-primary liten" onclick={til_min_innlogging}>
+        Åpne Min innlogging
+      </button>
+    </section>
+    <section class="blokk">
+      <h3>Når brukes den</h3>
+      <ul class="punkter">
+        <li><strong>Innlogging:</strong> i stedet for kode på SMS. Koden virker fortsatt, for eksempel på en ny enhet.</li>
+        <li>
+          <strong>Bekreftelse:</strong> før roller og rettigheter endres, og før en ny passkey legges til. For deg
+          gjelder en bekreftelse i {varighet(app.meg?.bekreft_minutter ?? 15)}.
+        </li>
+      </ul>
+    </section>
+    <section class="blokk">
+      <h3>Mistet enhet</h3>
+      <p>
+        Velg «Logg ut alle enheter» under Min innlogging. Super admin fjerner passkeyen på personkortet. En passkey
+        kan ikke brukes uten fingeren, ansiktet eller PIN-koden din.
+      </p>
+    </section>
+    <section class="blokk">
+      <h3>Teknisk</h3>
+      <p class="svak">
+        Passkey er standarden WebAuthn. Passkeyene er bundet til kode15.app, så de virker bare her og kan ikke lures
+        ut av en falsk side. Tjeneren bruker biblioteket webauthn-rs, og databasen har bare offentlige nøkler.
+      </p>
+    </section>
+  </Skuff>
+{/if}
+
 <style>
   .ruter {
     margin-bottom: 20px;
   }
   .ruter h3 {
     font-size: 16px;
+  }
+  /* Flisen «Passkey» går over hele raden, med illustrasjonen til høyre. */
+  .passkey-flis {
+    grid-column: 1 / -1;
+    position: relative;
+  }
+  .flis {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+  }
+  .flis .tekst {
+    flex: 1;
+    min-width: 0;
+  }
+  .flis .mini {
+    flex: none;
+    width: 290px;
+  }
+  .mer {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(100% + 6px);
+    z-index: 20;
+    box-shadow: 0 14px 36px color-mix(in srgb, var(--k15-skifer) 16%, transparent);
+    visibility: hidden;
+    opacity: 0;
+    transform: translateY(-6px);
+    transition:
+      opacity 0.2s,
+      transform 0.2s,
+      visibility 0.2s;
+    /* Boksen skal ikke holde seg åpen eller dekke det under når pekeren går videre. */
+    pointer-events: none;
+  }
+  .flis:focus-visible + .mer {
+    visibility: visible;
+    opacity: 1;
+    transform: none;
+  }
+  @media (hover: hover) {
+    /* Litt ventetid, så boksen ikke blaffer opp når pekeren bare passerer. */
+    .passkey-flis:hover .mer {
+      visibility: visible;
+      opacity: 1;
+      transform: none;
+      transition-delay: 0.3s;
+    }
+    /* Tallet har fyllfargen til ruten ved hover, og må bli hvitt som resten. */
+    .ruter :global(.k15-rute:hover .tall) {
+      color: var(--k15-hvit);
+    }
+  }
+  .ruter :global(.tall) {
+    transition: color 0.25s;
+  }
+  .hint {
+    margin: 12px 0 0;
+  }
+  .punkter {
+    margin: 0;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .blokk p {
+    margin: 0 0 10px;
+  }
+  .blokk p:last-child {
+    margin-bottom: 0;
   }
   .to-kol {
     display: grid;
@@ -151,6 +305,9 @@
   @media (max-width: 800px) {
     .to-kol {
       grid-template-columns: 1fr;
+    }
+    .flis .mini {
+      display: none;
     }
   }
 </style>

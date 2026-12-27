@@ -39,6 +39,7 @@
       try {
         await legg_til(navn.trim() || enhetsnavn())
         app.toast('Passkey er lagt til. Neste gang logger du inn uten SMS.')
+        app.endret()
         await last()
       } catch (x) {
         feil = passkey_feil(x) ?? melding(x)
@@ -52,6 +53,7 @@
       try {
         await api.post(`api/passkey/${p.id}/fjern`)
         app.toast(`Passkeyen ${p.navn} er fjernet`)
+        app.endret()
         await last()
       } catch (x) {
         feil = melding(x)
