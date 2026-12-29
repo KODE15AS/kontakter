@@ -33,7 +33,9 @@ Tilgangen har tre lag:
   (`tjeneste rettighet ny … --av <drengr>`) eller av super admin i flaten,
   og Kontakter viser når og av hvem.
   Kontakter har to faste: `kontakter:alt` (super admin) og
-  `kontakter:eget-firma` (firma-admin).
+  `kontakter:eget-firma` (firma-admin). Rollene «Super admin» og
+  «Firma-admin» kan i tillegg få rettigheter hos andre Drengir. Det gjør
+  super admin i flaten.
 - **Rolle:** en samling rettigheter med navn, for eksempel «Gjest». En rolle
   kan kreve sluttid, og kan være merket «Fiken» (kunde eller leverandør).
 - **Tildeling:** en person får en rolle i ett firma, med eller uten sluttid.

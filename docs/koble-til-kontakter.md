@@ -55,9 +55,15 @@ står i loggen.
 
 Registreringen gir ingen tilgang. Rettigheten ligger ikke i noen rolle før
 **super admin har bestemt hvilken rolle** (for eksempel «gjest»), og hvem
-som får rollen, bestemmes av mennesker. Rollen «Super admin» har faste
-rettigheter og kan ikke få nye. Begrensningen ligger i rollen: en gjest får
-en kort tildeling med sluttid og bare rettighetene rollen har.
+som får rollen, bestemmes av mennesker. Begrensningen ligger i rollen: en
+gjest får en kort tildeling med sluttid og bare rettighetene rollen har.
+
+Rollene «Super admin» og «Firma-admin» kan få rettigheter hos andre
+Drengir (Jørn 29.12.2026). Det gjør bare super admin selv, i flaten.
+Kontakters egne rettigheter i de to rollene er faste. «Firma-admin» gis i
+alle firmaer, så en rettighet der går til administratoren i hvert firma.
+Super admin har ingen rettighet av seg selv: ligger rettigheten ikke i en
+rolle personen har, svarer Kontakter nei.
 
 Super admin legger rettigheten i rollen under Tilgangsstyring → Roller.
 Har super admin sagt til agenten hvilken rolle det skal være, kan agenten
@@ -68,9 +74,9 @@ gjøre det:
 
 Alle som har rollen, får rettigheten med det samme, så agenten gjør dette
 bare på beskjed fra super admin, og skriver i handoveren hvem som bestemte
-det. Agenten kan bare legge til. Å ta en rettighet ut av en rolle, og alt
-som gjelder Kontakters egne rettigheter og rollene «Super admin» og
-«Firma-admin», gjøres i flaten.
+det. Agenten kan bare legge til, og ikke i rollene «Super admin» og
+«Firma-admin». Å ta en rettighet ut av en rolle, og å gi de to rollene en
+rettighet, gjør super admin i flaten.
 
 Drengr'en melder ikke inn rettigheter mens den kjører:
 `PUT api/tjeneste/rettigheter/<drengr>` svarer 405. Bruk heller ikke

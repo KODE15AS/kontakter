@@ -151,15 +151,81 @@ async fn roller_valideres() {
     feil(&o.post("/api/roller", json!({"navn": "X", "rettigheter": ["kontakter:alt"]})).await, 400,
         "Bare rollen Super admin kan ha rettigheten kontakter:alt");
     feil(&o.post("/api/roller", json!({"navn": "Gjest"})).await, 400, "Det finnes alt en rolle med dette kortnavnet");
-    let super_rolle = o.rolle("super-admin").await;
-    feil(&o.put(&format!("/api/roller/{super_rolle}"), json!({"rettigheter": []})).await, 400,
-        "Rettighetene i denne rollen kan ikke endres");
     let r = o.post("/api/roller", json!({"navn": "Studenter på Kontoret"})).await;
     assert_eq!(r.0, 200, "{:?}", r.1);
     assert_eq!(r.1["slug"], "studenter-pa-kontoret");
     assert!(r.1.get("grupper").is_none(), "gruppene er fjernet");
     let rettigheter = o.get("/api/rettigheter").await.1;
     assert!(rettigheter.as_array().unwrap().iter().any(|r| r["slug"] == "kontakter:eget-firma"));
+}
+
+/// Rollene «Super admin» og «Firma-admin» kan få rettigheter hos andre
+/// Drengir (Jørn 29.12.2026). Kontakters egne står fast i begge.
+#[tokio::test]
+async fn super_admin_og_firma_admin_kan_fa_rettigheter_hos_andre_drengir() {
+    let o = oppsett().await;
+    assert_eq!(o.post("/api/rettigheter", json!({"drengr": "cad", "slug": "bruk", "navn": "Bruke CAD"})).await.0, 200);
+    let roller = o.get("/api/roller").await.1;
+    let rolle = |slug: &str| roller.as_array().unwrap().iter().find(|r| r["slug"] == slug).unwrap().clone();
+    assert_eq!(rolle("super-admin")["fast"], true);
+    assert_eq!(rolle("firma-admin")["fast"], true);
+    assert_eq!(rolle("gjest")["fast"], false);
+    let super_rolle = rolle("super-admin")["id"].as_i64().unwrap();
+    let firma_rolle = rolle("firma-admin")["id"].as_i64().unwrap();
+    let adresse = format!("/api/roller/{super_rolle}");
+
+    // Kontakters egne rettigheter kan verken tas ut eller legges til.
+    for forsok in [json!([]), json!(["cad:bruk"]), json!(["cad:bruk", "kontakter:alt", "kontakter:eget-firma"])] {
+        feil(&o.put(&adresse, json!({"rettigheter": forsok})).await, 400,
+            "Rettighetene til Kontakter er faste i denne rollen");
+    }
+    feil(&o.put(&adresse, json!({"rettigheter": ["finnes:ikke", "kontakter:alt"]})).await, 400, "Ukjent rettighet");
+
+    // Før: personen med rollen har ikke rettigheten.
+    let meg: i64 = sqlx::query_scalar(
+        "select t.person_id from tildeling t join rolle r on r.id = t.rolle_id where r.slug = 'super-admin' limit 1",
+    ).fetch_one(&o.pool).await.unwrap();
+    let har = || async {
+        sqlx::query_scalar::<_, bool>(
+            "select exists (select 1 from gjeldende_rettighet where person_id = $1 and rettighet = 'cad:bruk')",
+        ).bind(meg).fetch_one(&o.pool).await.unwrap()
+    };
+    assert!(!har().await);
+
+    // Legges til: alle med rollen har den med det samme, og er fortsatt super admin.
+    let r = o.put(&adresse, json!({"rettigheter": ["cad:bruk", "kontakter:alt"]})).await;
+    assert_eq!(r.0, 200, "{:?}", r.1);
+    assert_eq!(r.1["rettigheter"], json!(["cad:bruk", "kontakter:alt"]));
+    assert!(har().await);
+    assert_eq!(o.get("/api/roller").await.0, 200);
+    let logg = o.get("/api/logg").await.1;
+    assert!(logg.as_array().unwrap().iter().any(|h| h["hva"] == "rolle.endret"
+        && h["gjelder"] == format!("rolle:{super_rolle}")));
+
+    // Tas ut igjen.
+    let r = o.put(&adresse, json!({"rettigheter": ["kontakter:alt"]})).await;
+    assert_eq!(r.0, 200, "{:?}", r.1);
+    assert_eq!(r.1["rettigheter"], json!(["kontakter:alt"]));
+    assert!(!har().await);
+
+    // Firma-admin på samme måte: kontakter:eget-firma står, og kontakter:alt kommer ikke inn.
+    let adresse = format!("/api/roller/{firma_rolle}");
+    for forsok in [json!([]), json!(["cad:bruk"]), json!(["cad:bruk", "kontakter:alt", "kontakter:eget-firma"])] {
+        feil(&o.put(&adresse, json!({"rettigheter": forsok})).await, 400,
+            "Rettighetene til Kontakter er faste i denne rollen");
+    }
+    let r = o.put(&adresse, json!({"rettigheter": ["cad:bruk", "kontakter:eget-firma"]})).await;
+    assert_eq!(r.0, 200, "{:?}", r.1);
+    assert_eq!(r.1["rettigheter"], json!(["cad:bruk", "kontakter:eget-firma"]));
+    let r = o.put(&adresse, json!({"rettigheter": ["kontakter:eget-firma"]})).await;
+    assert_eq!(r.1["rettigheter"], json!(["kontakter:eget-firma"]));
+
+    // Kommandolinjen rører ingen av de to.
+    for rolle in ["super-admin", "firma-admin"] {
+        assert_eq!(
+            tjeneste::tilgangsstyring::legg_rettighet_i_rolle(&o.pool, rolle, "cad:bruk", "cad").await.unwrap(),
+            Err("Denne rollen endres bare av super admin, under Tilgangsstyring → Roller".to_string()));
+    }
 }
 
 // --- Hvem som registrerte (Jørn 15.12.2026) -----------------------------------

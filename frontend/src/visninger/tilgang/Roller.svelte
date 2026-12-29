@@ -18,6 +18,7 @@
   const sender = new Sender()
 
   const redigert = $derived(roller.find((r) => r.id === apen) ?? null)
+  // Super admin og firma-admin: Kontakters egne rettigheter kan ikke endres.
   const fast = $derived(redigert?.fast ?? false)
   const valgbare = $derived(rettigheter.filter((r) => (r.aktiv && r.slug !== 'kontakter:alt') || valgte.includes(r.slug)))
   const per_drengr = $derived(
@@ -45,8 +46,7 @@
     e.preventDefault()
     await sender.send(async () => {
       skjemafeil = ''
-      const kropp: Record<string, unknown> = { navn, krever_sluttid, fiken }
-      if (!fast) kropp.rettigheter = valgte
+      const kropp: Record<string, unknown> = { navn, krever_sluttid, fiken, rettigheter: valgte }
       try {
         if (apen === 0) await api.post('api/roller', kropp)
         else await api.put(`api/roller/${apen}`, kropp)
@@ -90,13 +90,22 @@
       <label class="valg"><input type="checkbox" bind:checked={krever_sluttid} /> Krever sluttid</label>
       <label class="valg"><input type="checkbox" bind:checked={fiken} /> Fiken (kunde eller leverandør)</label>
     </div>
-    <fieldset disabled={fast}>
-      <legend>Rettigheter{fast ? ' (faste for denne rollen)' : ''}</legend>
+    <fieldset>
+      <legend>Rettigheter</legend>
+      {#if fast}
+        <p class="svak fast-hint">
+          Rettighetene til Kontakter er faste for denne rollen. Rettigheter hos andre Drengir kan du legge til og ta
+          ut. Alle som har rollen, får dem med det samme.
+        </p>
+      {/if}
       {#each per_drengr as d (d.drengr)}
         <div class="drengr">
           <span class="k15-kicker">{d.drengr}</span>
           {#each d.liste as r (r.slug)}
-            <label class="valg"><input type="checkbox" value={r.slug} bind:group={valgte} /> {r.navn} <code>{r.slug}</code></label>
+            <label class="valg">
+              <input type="checkbox" value={r.slug} bind:group={valgte} disabled={fast && r.drengr === 'kontakter'} />
+              {r.navn} <code>{r.slug}</code>
+            </label>
           {/each}
         </div>
       {:else}
@@ -167,6 +176,9 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
+  }
+  .fast-hint {
+    margin: 0;
   }
   .drengr {
     display: flex;

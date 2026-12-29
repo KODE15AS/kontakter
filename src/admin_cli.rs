@@ -434,9 +434,9 @@ const ROLLE_BRUK: &str = "Bruk:
 Alle som har rollen, får rettigheten med det samme. Gjør det bare når super
 admin har sagt hvilken rolle. <rolle> er kortnavnet fra `rolle liste`.
 
-Agenten kan bare legge til. Å ta en rettighet ut av en rolle, og alt som
-gjelder Kontakters egne rettigheter og rollene Super admin og Firma-admin,
-gjør super admin under Tilgangsstyring.";
+Agenten kan bare legge til. Å ta en rettighet ut av en rolle, og å gi
+rollene Super admin og Firma-admin en rettighet, gjør super admin under
+Tilgangsstyring. Kontakters egne rettigheter er faste.";
 
 /// `tjeneste rolle …`: rollene, og å legge en rettighet i en rolle når super
 /// admin har bestemt hvilken.

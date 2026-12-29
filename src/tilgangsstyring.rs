@@ -19,9 +19,16 @@ use crate::firma::{json_fra, objekt, tekst_liste, valgfri_bool};
 use crate::tilgang::{Innlogget, ALT};
 use crate::{hendelse, normaliser, Tilstand};
 
-/// Rollene med faste rettigheter. Super admin og firma-admin kan få nytt
-/// navn, men rettighetene endres ikke.
-const FASTE: [&str; 2] = ["super-admin", "firma-admin"];
+/// Rollene der Kontakters egne rettigheter står fast. De kan få nytt navn,
+/// og de kan få rettigheter hos andre Drengir (Jørn 29.12.2026). Det gjør
+/// super admin i flaten, ikke en agent fra kommandolinjen.
+const FASTE: [&str; 2] = [SUPER_ADMIN, "firma-admin"];
+const SUPER_ADMIN: &str = "super-admin";
+
+/// Kontakters egne rettigheter i en liste (`kontakter:…`).
+fn egne(rettigheter: &[String]) -> Vec<&String> {
+    rettigheter.iter().filter(|r| r.starts_with("kontakter:")).collect()
+}
 
 pub async fn rettigheter(
     State(t): State<Tilstand>,
@@ -202,9 +209,9 @@ pub async fn slett_rettighet(
 /// `tjeneste rolle rettighet`: en agent legger en rettighet i en rolle, når
 /// super admin har sagt hvilken rolle. Alle som har rollen, får rettigheten
 /// med det samme. Agenten kan bare legge til, og bare rettigheter som hører
-/// til en annen Drengr enn Kontakter. Rollene med faste rettigheter røres
-/// ikke. `Ok(Ok(true))` når rettigheten ble lagt til, `Ok(Ok(false))` når
-/// den lå der fra før.
+/// til en annen Drengr enn Kontakter. Super admin og firma-admin røres
+/// ikke herfra. `Ok(Ok(true))` når rettigheten ble lagt til, `Ok(Ok(false))`
+/// når den lå der fra før.
 pub async fn legg_rettighet_i_rolle(
     db: &PgPool,
     rolle: &str,
@@ -223,7 +230,7 @@ pub async fn legg_rettighet_i_rolle(
         return Ok(Err(format!("Rollen {rolle} finnes ikke (se tjeneste rolle liste)")));
     };
     if FASTE.contains(&rolle) {
-        return Ok(Err("Rettighetene i denne rollen kan ikke endres".into()));
+        return Ok(Err("Denne rollen endres bare av super admin, under Tilgangsstyring → Roller".into()));
     }
     let funnet: Option<(String, bool)> = sqlx::query_as("select drengr, aktiv from rettighet where slug = $1")
         .bind(rettighet)
@@ -359,10 +366,12 @@ pub async fn roller(
     Ok(Json(json_fra(tekst)))
 }
 
+/// `super_admin` er rollen Super admin, den eneste som kan ha `kontakter:alt`.
 async fn sett_rettigheter(
     conn: &mut PgConnection,
     rolle_id: i64,
     rettigheter: &[String],
+    super_admin: bool,
 ) -> Result<(), Feil> {
     let kjente: i64 = sqlx::query_scalar("select count(*) from rettighet where slug = any($1)")
         .bind(rettigheter)
@@ -371,7 +380,7 @@ async fn sett_rettigheter(
     if kjente as usize != rettigheter.len() {
         return Err(Feil::bad("Ukjent rettighet"));
     }
-    if rettigheter.iter().any(|r| r == ALT) {
+    if !super_admin && rettigheter.iter().any(|r| r == ALT) {
         return Err(Feil::bad("Bare rollen Super admin kan ha rettigheten kontakter:alt"));
     }
     sqlx::query("delete from rolle_rettighet where rolle_id = $1")
@@ -432,7 +441,7 @@ pub async fn ny_rolle(
     .bind(fiken)
     .fetch_one(&mut *tx)
     .await?;
-    sett_rettigheter(&mut tx, id, &rettigheter).await?;
+    sett_rettigheter(&mut tx, id, &rettigheter, false).await?;
     hendelse::skriv(&mut *tx, Some(inn.person_id), "rolle.opprettet", Some(&format!("rolle:{id}")), None,
         Some(json!({ "slug": slug, "rettigheter": rettigheter }))).await?;
     let svar = rolle_json(&mut tx, id).await?;
@@ -480,10 +489,10 @@ pub async fn endre_rolle(
         .fetch_all(&mut *tx)
         .await?;
         if nye != gamle {
-            if FASTE.contains(&slug.as_str()) {
-                return Err(Feil::bad("Rettighetene i denne rollen kan ikke endres"));
+            if FASTE.contains(&slug.as_str()) && egne(&nye) != egne(&gamle) {
+                return Err(Feil::bad("Rettighetene til Kontakter er faste i denne rollen"));
             }
-            sett_rettigheter(&mut tx, id, &nye).await?;
+            sett_rettigheter(&mut tx, id, &nye, slug == SUPER_ADMIN).await?;
             felter.push("rettigheter");
         }
     }

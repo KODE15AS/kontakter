@@ -384,6 +384,17 @@ vurdere på kryss og tvers. Tilgangen er nå rettighet, rolle og tildeling.
       over flisen viser de tre stegene i en innlogging, og et trykk åpner
       skuffen «Slik virker passkey» med hele forklaringen og veien til
       «Min innlogging». README har seksjonen «Passkey».
+- [x] «Super admin» og «Firma-admin» kan få rettigheter hos andre
+      Drengir (Jørn 29.12.2026). Rollene var helt låst (`FASTE` i
+      `src/tilgangsstyring.rs`, fra etappe 2), også for rettigheter som
+      ikke er Kontakters. Nå står bare `kontakter:…` fast i de to, og
+      super admin krysser av resten under Tilgangsstyring → Roller.
+      `tjeneste rolle rettighet` rører ingen av dem. Super admin får ikke
+      rettigheter av seg selv. «Firma-admin» gis i alle firmaer: en
+      rettighet der går til administratoren i hvert firma, også hos
+      leietagere og leverandører, og hen kan da gi videre roller som har
+      den. Skal bare noen firma-admin ha noe, brukes en egen rolle. Dette
+      svarer på punkt 1 i pekerne fra blogeditor og rutr-gateway 15.12.
 - [ ] Jørn avgjør om agenter fortsatt skal kunne registrere rettigheter
       med `tjeneste rettighet ny`, eller om bare super admin lager dem.
 - [x] Ingen Drengr brukte gruppene. De sto ikke i `oidc/userinfo` eller

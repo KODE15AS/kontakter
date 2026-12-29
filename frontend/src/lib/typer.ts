@@ -155,6 +155,7 @@ export type Rolle = {
   navn: string
   krever_sluttid: boolean
   fiken: boolean
+  /** Kontakters egne rettigheter står fast i rollen (super admin og firma-admin). */
   fast: boolean
   rettigheter: string[]
   antall_lopende: number
